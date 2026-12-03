@@ -923,6 +923,8 @@
     "Homme": "Male",
     " · Test": " · Test",
     " · PPG": " · Conditioning",
+    " · plat": " · flat",
+    "plat": "flat",
     " : ": ": ",
     " Par défaut, la plus utilisée": " By default, the most used",
     " de son historique": " in their history",
@@ -1041,6 +1043,7 @@
     "Précédent": "Previous",
     "Record": "Record",
     "Records et comparaison ne portent que sur les séances dans cette embarcation.": "Records and comparison cover only sessions in this boat.",
+    "Les records ne portent que sur les séances de ce créneau. La comparaison entre athlètes, elle, reste par embarcation.": "Records cover only the sessions in this slot. Comparison between athletes stays per boat.",
     "Records tous temps par fenêtre — % du meilleur de la catégorie (échelle 50-100 %)": "All-time records by window — % of the best in the category (scale 50–100%)",
     "Revenir à": "Back to",
     "Répartition — dernière séance": "Split — last session",
@@ -2037,6 +2040,31 @@
   /// a second device makes the choice again.
   const BOAT_OVERRIDE_KEY = "moveload_boat_overrides_" + teamCode;
 
+  /// L'embarcation **et** l'eau, en une clé : `K1`, ou `K1|PLAT`.
+  ///
+  /// Les records, la référence 45 s et la courbe se rangent là-dessus depuis
+  /// le 2026-12-02. L'eau vive garde la clé nue, donc un choix d'entraîneur
+  /// enregistré avant ce jour reste valable tel quel.
+  function contextKey(s) {
+    if (!s.boatType) return null;
+    return s.isFlatwater ? s.boatType + "|PLAT" : s.boatType;
+  }
+
+  /// Ce que l'entraîneur lit : « K1 », ou « K1 plat ».
+  function contextLabel(key) {
+    if (!key) return "";
+    const [boat, flat] = key.split("|");
+    return flat ? boat + " " + t("plat") : boat;
+  }
+
+  /// L'embarcation seule d'une clé — la catégorie de comparaison, qui ne se
+  /// divise pas par l'eau : un groupe de pairs coupé en deux n'aurait plus
+  /// personne dedans, et un pourcentage doit vouloir dire la même chose pour
+  /// tout le monde.
+  function boatOf(key) {
+    return key ? key.split("|")[0] : null;
+  }
+
   function loadBoatOverrides() {
     try { return JSON.parse(localStorage.getItem(BOAT_OVERRIDE_KEY)) || {}; }
     catch { return {}; }
@@ -2050,8 +2078,10 @@
     try { localStorage.setItem(BOAT_OVERRIDE_KEY, JSON.stringify(boatOverrides)); } catch {}
   }
 
-  /// The boat an athlete is *categorised* under, for their records and for
-  /// the peer group they are compared against.
+  /// Le créneau sous lequel on lit un athlète : **son embarcation et son
+  /// eau**. Ses records et sa courbe s'y rangent. Le groupe de pairs, lui,
+  /// ne prend que l'embarcation — `boatOf` — : l'eau le couperait en deux et
+  /// un pourcentage doit vouloir dire la même chose pour tout le monde.
   ///
   /// Deliberately the most-used boat, not the most recent one. Taking the
   /// latest session let a single outing in another boat reclassify an
@@ -2060,21 +2090,22 @@
   /// matched, and compared him against C1 athletes. Ties go to whichever boat
   /// was used most recently, so a genuine switch still takes effect as soon
   /// as it is no longer a minority.
-  function dominantBoatType(sorted, last) {
+  function dominantContext(sorted, last) {
     const counts = new Map();
     sorted.forEach(s => {
-      if (!s.boatType) return;
-      counts.set(s.boatType, (counts.get(s.boatType) || 0) + 1);
+      const key = contextKey(s);
+      if (!key) return;
+      counts.set(key, (counts.get(key) || 0) + 1);
     });
-    if (counts.size === 0) return last ? last.boatType : null;
+    if (counts.size === 0) return last ? contextKey(last) : null;
 
     let best = null, bestCount = -1;
     // Walk newest first so an equal count resolves to the more recent boat.
     for (let i = sorted.length - 1; i >= 0; i--) {
-      const boat = sorted[i].boatType;
-      if (!boat) continue;
-      const count = counts.get(boat);
-      if (count > bestCount) { best = boat; bestCount = count; }
+      const key = contextKey(sorted[i]);
+      if (!key) continue;
+      const count = counts.get(key);
+      if (count > bestCount) { best = key; bestCount = count; }
     }
     return best;
   }
@@ -2096,13 +2127,17 @@
     // Boats the athlete has actually paddled — offering one they have never
     // used would only produce an empty radar.
     const paddling = sorted.filter(s => !s.isConditioning);
-    a.availableBoats = [...new Set(paddling.map(x => x.boatType).filter(Boolean))];
-    a.defaultBoatType = dominantBoatType(paddling, paddling[paddling.length - 1] || null);
+    a.availableContexts = [...new Set(paddling.map(contextKey).filter(Boolean))];
+    a.defaultContext = dominantContext(paddling, paddling[paddling.length - 1] || null);
     // An override is honoured only while it still matches a boat in the data,
     // so a stale choice cannot quietly empty the records.
     const chosen = boatOverrides[a.id];
-    a.boatIsOverridden = !!chosen && a.availableBoats.includes(chosen);
-    a.boatType = a.boatIsOverridden ? chosen : a.defaultBoatType;
+    a.boatIsOverridden = !!chosen && a.availableContexts.includes(chosen);
+    // `boatContext` range les records et la courbe — embarcation et eau ;
+    // `boatType` reste l'embarcation seule, qui est la catégorie de
+    // comparaison entre athlètes.
+    a.boatContext = a.boatIsOverridden ? chosen : a.defaultContext;
+    a.boatType = boatOf(a.boatContext);
     a.hr = last ? last.hr : [0, 0, 0];
     a.mech = last ? last.mech : [0, 0, 0];
     a.rpe = last ? last.rpe : null;
@@ -2121,6 +2156,7 @@
     a.inactive = last ? last.inactive : null;
     a.lastSessionIsTest = last ? !!last.isTest : false;
     a.lastSessionIsConditioning = last ? !!last.isConditioning : false;
+    a.lastSessionIsFlatwater = last ? !!last.isFlatwater : false;
     // Morning tests, most recent last. A missing day stays missing — never
     // interpolated: a gap in the series is itself the signal, and often the
     // first one, since an athlete who stops testing is usually an athlete
@@ -2193,7 +2229,7 @@
       return { records, dates };
     }
 
-    const own = bestByWindow(paddling.filter(s => s.boatType === a.boatType));
+    const own = bestByWindow(paddling.filter(s => contextKey(s) === a.boatContext));
     a.records = own.records;
     a.recordDates = own.dates;
 
@@ -2204,16 +2240,16 @@
     // or, far more often, one whose boat was simply never set, which the app
     // syncs as an empty string — sat outside the pool and could therefore be
     // drawn *above* the record, reading as a personal best that exists nowhere.
-    const curveBoat = last && !last.isConditioning ? last.boatType : null;
+    const curveBoat = last && !last.isConditioning ? contextKey(last) : null;
     a.curveBoat = curveBoat;
     if (!curveBoat) {
       a.curveRecords = null;
       a.curveRecordDates = null;
-    } else if (curveBoat === a.boatType) {
+    } else if (curveBoat === a.boatContext) {
       a.curveRecords = own.records;
       a.curveRecordDates = own.dates;
     } else {
-      const other = bestByWindow(paddling.filter(s => s.boatType === curveBoat));
+      const other = bestByWindow(paddling.filter(s => contextKey(s) === curveBoat));
       a.curveRecords = other.records;
       a.curveRecordDates = other.dates;
     }
@@ -2451,6 +2487,12 @@
                 // athlete changed it. Read the same way here, or the session
                 // counts towards no record and no comparison. PPG has no boat.
                 boatType: s.boatType || (s.isConditioning ? null : "K1"),
+                // Séance sur le plat : à effort égal le tronc y accélère
+                // moins qu'en eau vive, donc elle a sa propre référence 45 s
+                // et ses propres records. Absente d'une séance synchronisée
+                // avant le build 87, et c'est exact — le plat n'existait pas
+                // comme catégorie.
+                isFlatwater: !!s.isFlatwater,
                 isTest: !!s.isTest,
                 isConditioning: !!s.isConditioning,
                 strokeSignal: Array.isArray(s.bestNineSecondsSignal) ? s.bestNineSecondsSignal : null,
@@ -2962,7 +3004,7 @@
         <div class="card-head">
           <div>
             <p class="athlete-name">${esc(a.name)}</p>
-            <p class="athlete-meta">${t("Dernière séance")}${t(" : ")}${a.lastSessionName ? esc(a.lastSessionName) + " · " : ""}${a.lastSessionDateIsWrong ? t("date erronée") : relDate(a.lastSession)} · ${a.duration} min · RPE ${rpeLabel(a.rpe)}${sensationSuffix(a.feeling)}${a.lastSessionIsTest ? t(" · Test") : ""}${a.lastSessionIsConditioning ? t(" · PPG") : ""}</p>
+            <p class="athlete-meta">${t("Dernière séance")}${t(" : ")}${a.lastSessionName ? esc(a.lastSessionName) + " · " : ""}${a.lastSessionDateIsWrong ? t("date erronée") : relDate(a.lastSession)} · ${a.duration} min · RPE ${rpeLabel(a.rpe)}${sensationSuffix(a.feeling)}${a.lastSessionIsTest ? t(" · Test") : ""}${a.lastSessionIsConditioning ? t(" · PPG") : ""}${a.lastSessionIsFlatwater ? t(" · plat") : ""}</p>
           </div>
           ${badge}
         </div>
@@ -4515,7 +4557,7 @@
       </div>
       <p class="detail-title">${esc(a.name)}</p>
       <div class="session-head">
-      <p class="athlete-meta" style="margin:0">${a.isSpecificSession ? t("Séance") : t("Dernière séance")}${t(" : ")}${a.lastSessionName ? esc(a.lastSessionName) + " · " : ""}${a.lastSessionDateIsWrong ? t("date erronée") : relDate(a.lastSession)} · ${a.duration} min · RPE ${rpeLabel(a.rpe)}${sensationSuffix(a.feeling)}${a.lastSessionIsTest ? t(" · Test") : ""}${a.lastSessionIsConditioning ? t(" · PPG") : ""} ${a.note ? "— " + esc(a.note) : ""}</p>
+      <p class="athlete-meta" style="margin:0">${a.isSpecificSession ? t("Séance") : t("Dernière séance")}${t(" : ")}${a.lastSessionName ? esc(a.lastSessionName) + " · " : ""}${a.lastSessionDateIsWrong ? t("date erronée") : relDate(a.lastSession)} · ${a.duration} min · RPE ${rpeLabel(a.rpe)}${sensationSuffix(a.feeling)}${a.lastSessionIsTest ? t(" · Test") : ""}${a.lastSessionIsConditioning ? t(" · PPG") : ""}${a.lastSessionIsFlatwater ? t(" · plat") : ""} ${a.note ? "— " + esc(a.note) : ""}</p>
       ${sessionNavHTML(a)}
       </div>
       <div class="detail-grid">
@@ -4575,7 +4617,7 @@
           </div>
           <div class="legend" style="margin-top:0.5rem">
             <span class="legend-item"><span class="legend-dot" style="background:var(--accent)"></span>${t("Séance")}</span>
-            ${a.curveRecords ? `<span class="legend-item"><span class="legend-dot" style="background:var(--ink-muted)"></span>${t("Record")} · ${esc(a.curveBoat)}</span>` : ""}
+            ${a.curveRecords ? `<span class="legend-item"><span class="legend-dot" style="background:var(--ink-muted)"></span>${t("Record")} · ${esc(contextLabel(a.curveBoat))}</span>` : ""}
           </div>
           <!-- Each window's record can come from a different session, so the
                date belongs to the point rather than to the curve. -->
@@ -4607,18 +4649,18 @@
   /// rule below can only guess. Shown under the radar, since it is what the
   /// radar and the records are grouped by.
   function boatPickerHTML(a) {
-    if (a.availableBoats.length < 2 && !a.boatIsOverridden) return "";
-    const buttons = a.availableBoats.map(boat =>
-      `<button data-boat="${esc(boat)}" class="${boat === a.boatType ? "active" : ""}">${esc(boat)}</button>`
+    if (a.availableContexts.length < 2 && !a.boatIsOverridden) return "";
+    const buttons = a.availableContexts.map(key =>
+      `<button data-boat="${esc(key)}" class="${key === a.boatContext ? "active" : ""}">${esc(contextLabel(key))}</button>`
     ).join("");
     const reset = a.boatIsOverridden
-      ? ` <button class="link-btn" id="boatReset">${t("Revenir à")} ${esc(a.defaultBoatType)} ${t("(automatique)")}</button>`
+      ? ` <button class="link-btn" id="boatReset">${t("Revenir à")} ${esc(contextLabel(a.defaultContext))} ${t("(automatique)")}</button>`
       : "";
     return `<div class="boat-picker">
       <span class="boat-picker-label">${t("Embarcation analysée")}</span>
       <span class="seg" id="boatSeg">${buttons}</span>${reset}
-      <p class="chart-note">${t("Records et comparaison ne portent que sur les séances dans cette embarcation.")}${
-        a.boatIsOverridden ? "" : `${t(" Par défaut, la plus utilisée")}${a.availableBoats.length > 1 ? t(" de son historique") : ""}.`
+      <p class="chart-note">${t("Les records ne portent que sur les séances de ce créneau. La comparaison entre athlètes, elle, reste par embarcation.")}${
+        a.boatIsOverridden ? "" : `${t(" Par défaut, la plus utilisée")}${a.availableContexts.length > 1 ? t(" de son historique") : ""}.`
       }</p>
     </div>`;
   }
@@ -4721,6 +4763,7 @@
       feeling: s.feeling,
       lastSessionIsTest: !!s.isTest,
       lastSessionIsConditioning: !!s.isConditioning,
+      lastSessionIsFlatwater: !!s.isFlatwater,
       strokeSignal: s.strokeSignal,
       strokeRateHz: s.strokeRateHz,
       lastSessionName: s.name || "",
@@ -5574,7 +5617,7 @@
 
     const rows = [[
       "date", "started_at", "athlete", "session", "is_test", "is_conditioning",
-      "boat", "duration_min", "rpe", "feeling",
+      "boat", "is_flatwater", "duration_min", "rpe", "feeling",
       "hr_i1_min", "hr_i2_min", "hr_i3_min",
       "mech_z1_min", "mech_z2_min", "mech_z3_min", "above_45s_min",
       // Sans ces deux colonnes, `duration_min` et les six temps en zones ne
@@ -5584,7 +5627,7 @@
     ]];
     list.forEach(x => rows.push([
       x.date, x.startedAtLabel, a.name, x.name, x.isTest, x.isConditioning,
-      x.boatType || "", x.duration, x.rpe === null ? "" : x.rpe,
+      x.boatType || "", x.isFlatwater ? 1 : 0, x.duration, x.rpe === null ? "" : x.rpe,
       x.feeling === null ? "" : x.feeling,
       csvMinutes(x.hr[0]), csvMinutes(x.hr[1]), csvMinutes(x.hr[2]),
       csvMinutes(x.mech[0]), csvMinutes(x.mech[1]), csvMinutes(x.mech[2]),
