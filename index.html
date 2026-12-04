@@ -2129,6 +2129,48 @@
     return best;
   }
 
+  /// Le meilleur de chaque fenêtre dans un lot de séances, et le jour où il a
+  /// été fait.
+  ///
+  /// Each window's record can come from a different session — a 3 s best from
+  /// a sprint, a 3 min best from a long piece — so the date is kept per
+  /// window rather than as one date for the whole curve.
+  function bestByWindow(pool) {
+    const records = {}, dates = {};
+    RADAR_WINDOWS.forEach(w => {
+      let best = 0, bestDate = null;
+      pool.forEach(s => {
+        const v = s.mechanicalPeaks && s.mechanicalPeaks[String(w)];
+        if (v != null && v > best) { best = v; bestDate = s.date; }
+      });
+      records[w] = best;
+      dates[w] = bestDate;
+    });
+    return { records, dates };
+  }
+
+  /// Les records contre lesquels **cette séance-là** se lit : ceux de son
+  /// créneau, embarcation et eau.
+  ///
+  /// **Hors de `deriveAthlete` parce que la vue détail ouvre n'importe quelle
+  /// séance, pas seulement la dernière.** Tant que ce calcul n'existait que
+  /// là, la courbe d'une séance ouverte aux flèches ou depuis le calendrier
+  /// gardait les records de la dernière séance de l'athlète : une sortie sur
+  /// le plat se comparait aux records d'eau vive, un C1 aux records de K1, et
+  /// la légende annonçait l'autre créneau sans que rien ne cloche à l'écran.
+  /// Vu par Benoît le 2026-12-04.
+  ///
+  /// Le lot respecte le filtre en cours, comme celui de `deriveAthlete` :
+  /// masquer les tests change la réponse, pas seulement la peinture.
+  function curveRecordsFor(a, session) {
+    const key = session && !session.isConditioning ? contextKey(session) : null;
+    if (!key) return { curveBoat: null, curveRecords: null, curveRecordDates: null };
+    const pool = (a.sessions || []).filter(
+      s => matchesFilterMode(s) && !s.isConditioning && contextKey(s) === key);
+    const best = bestByWindow(pool);
+    return { curveBoat: key, curveRecords: best.records, curveRecordDates: best.dates };
+  }
+
   function deriveAthlete(a) {
     // Sur l'instant, pas sur le jour. Le jour ne départage pas deux séances
     // du même jour : le tri les laissait dans l'ordre où Firestore les avait
@@ -2233,47 +2275,21 @@
       .slice(-8)
       .map(s => ({ d: shortDate(s.date), v: s.mechanicalPeaks["45"] }));
 
-    // Each window's record can come from a different session — a 3 s best from
-    // a sprint, a 3 min best from a long piece — so the date is kept per
-    // window rather than as one date for the whole curve.
-    function bestByWindow(pool) {
-      const records = {}, dates = {};
-      RADAR_WINDOWS.forEach(w => {
-        let best = 0, bestDate = null;
-        pool.forEach(s => {
-          const v = s.mechanicalPeaks && s.mechanicalPeaks[String(w)];
-          if (v != null && v > best) { best = v; bestDate = s.date; }
-        });
-        records[w] = best;
-        dates[w] = bestDate;
-      });
-      return { records, dates };
-    }
-
     const own = bestByWindow(paddling.filter(s => contextKey(s) === a.boatContext));
     a.records = own.records;
     a.recordDates = own.dates;
 
-    // The session-vs-record curve draws one line from the last session and one
-    // from a record pool, so both have to describe the same boat. They did not:
-    // the record was always filtered to the athlete's dominant boat while the
+    // The session-vs-record curve draws one line from the session and one from
+    // a record pool, so both have to describe the same boat. They did not: the
+    // record was always filtered to the athlete's dominant boat while the
     // session line was whatever was recorded last. A session in another boat —
     // or, far more often, one whose boat was simply never set, which the app
     // syncs as an empty string — sat outside the pool and could therefore be
     // drawn *above* the record, reading as a personal best that exists nowhere.
-    const curveBoat = last && !last.isConditioning ? contextKey(last) : null;
-    a.curveBoat = curveBoat;
-    if (!curveBoat) {
-      a.curveRecords = null;
-      a.curveRecordDates = null;
-    } else if (curveBoat === a.boatContext) {
-      a.curveRecords = own.records;
-      a.curveRecordDates = own.dates;
-    } else {
-      const other = bestByWindow(paddling.filter(s => contextKey(s) === curveBoat));
-      a.curveRecords = other.records;
-      a.curveRecordDates = other.dates;
-    }
+    //
+    // Ici, la séance est la dernière ; `athleteViewFor` refait le même calcul
+    // pour celle qu'on ouvre.
+    Object.assign(a, curveRecordsFor(a, last));
   }
 
 
@@ -3296,13 +3312,21 @@
     const vals = pts.filter(v => v !== null);
     if (vals.length < 2) return "";
 
-    const lo = Math.min(...vals), hi = Math.max(...vals);
+    const th = a.hrThresholds;
+
+    // L'échelle couvre la séance **et ses deux seuils**, y compris ceux
+    // qu'elle n'atteint pas. Cadrée sur les seules valeurs mesurées, un seuil
+    // hors champ n'était pas tracé du tout : un footing resté sous le seuil
+    // bas n'affichait aucun repère, c'est-à-dire précisément la séance où
+    // savoir qu'on est resté dessous est l'information. Vu par Benoît le
+    // 2026-12-04.
+    const edges = th || [];
+    const lo = Math.min(...vals, ...edges), hi = Math.max(...vals, ...edges);
     const bot = Math.floor((lo - 4) / 10) * 10, top = Math.ceil((hi + 4) / 10) * 10;
     const span = (top - bot) || 1;
     const x = i => padL + (i / (buckets - 1)) * plotW;
     const y = v => padT + plotH - ((v - bot) / span) * plotH;
 
-    const th = a.hrThresholds;
     const zoneOf = v => !th ? 0 : (v < th[0] ? 1 : (v < th[1] ? 2 : 3));
     const COLOURS = ["var(--accent)", "var(--i1)", "var(--i2)", "var(--i3)"];
 
@@ -4966,7 +4990,9 @@
     if (!sessionId) return a;
     const s = a.sessions.find(x => x.id === sessionId);
     if (!s) return a;
-    return Object.assign({}, a, {
+    // Les records du créneau de **cette** séance, et la légende qui le nomme —
+    // voir `curveRecordsFor`.
+    return Object.assign({}, a, curveRecordsFor(a, s), {
       lastSession: s.date,
       duration: s.duration,
       // Deliberately NOT overriding boatType. It is an athlete-level
