@@ -800,7 +800,7 @@
 
 <div id="accountOverlay" hidden>
   <div id="accountCard" role="dialog" aria-modal="true" aria-labelledby="accountTitle">
-    <h2 id="accountTitle" data-i18n="Compte coach">Compte coach</h2>
+    <h2 id="accountTitle" data-i18n="Votre compte MoveLoad">Votre compte MoveLoad</h2>
     <div id="accountBody"></div>
   </div>
 </div>
@@ -951,6 +951,8 @@
     "Copropriétaire": "Co-owner",
     "Propriétaire": "Owner",
     "Fiche athlète": "Athlete profile",
+    "Mes séances": "My sessions",
+    "Ce compte a une place d'athlète, mais aucune séance ne lui est encore rattachée : ouvrez l'app et synchronisez une fois.": "This account has an athlete seat, but no session is attached to it yet: open the app and sync once.",
     "Nouvel athlète, sans fiche": "New athlete, no profile yet",
     " — a déjà sa place": " — already has a seat",
     "Si l'athlète synchronise déjà, choisissez sa fiche : ses séances restent les siennes.": "If the athlete already syncs, pick their profile: their sessions stay theirs.",
@@ -1156,6 +1158,12 @@
     "Pas de données exploitables pour cette position.": "No usable data for this position.",
     "revenir au dernier": "back to the latest",
     "Fréquence cardiaque": "Heart rate",
+    "Fréquence cardiaque — séance": "Heart rate — session",
+    "La fréquence cardiaque, seconde par seconde, coloriée par zone quand les seuils de la séance ont voyagé avec elle. Les creux sont les pauses et la marche : elles comptent dans la durée de la séance, pas dans les temps en zones.": "Heart rate, second by second, coloured by zone when the session's thresholds travelled with it. The troughs are pauses and walking: they count towards the session's duration, not towards the times in zones.",
+    "Séance synchronisée avant le build 88 : la courbe cardiaque n'avait pas encore voyagé. Elle apparaîtra sur les séances suivantes.": "Session synced before build 88: the heart-rate curve had not travelled yet. It will appear on later sessions.",
+    "Seuils non reçus : la courbe est tracée d'une seule couleur.": "Thresholds not received: the curve is drawn in a single colour.",
+    "Fréquence cardiaque seconde par seconde": "Heart rate second by second",
+    "minutes": "minutes",
     "le test entier": "the whole test",
     "Fréquence cardiaque pendant le test": "Heart rate during the test",
     "Ce test a été synchronisé avant que l'app n'envoie les battements. La courbe apparaîtra pour les tests suivants — ou après un « Synchroniser maintenant » depuis les réglages de l'athlète.": "This test was synced before the app started sending the beats. The curve will appear for later tests \u2014 or after a \u201cSync now\u201d from the athlete's settings.",
@@ -1197,7 +1205,7 @@
     "Ce domaine n'est pas autorisé pour la connexion Google sur le projet Firebase.": "This domain is not authorised for Google sign-in on the Firebase project.",
     "Erreur de synchro : ": "Sync error: ",
     "Erreur de connexion : ": "Sign-in error: ",
-    "Compte coach": "Coach account",
+    "Votre compte MoveLoad": "Your MoveLoad account",
     "Gérer le compte": "Manage account",
     "Se connecter ou créer un compte": "Sign in or create an account",
     "Connecté en tant que": "Signed in as",
@@ -1207,8 +1215,8 @@
     "Adresse e-mail": "E-mail address",
     "Mot de passe": "Password",
     "Se déconnecter ne retire rien à l'équipe : les données et votre place restent.": "Signing out takes nothing away from the team: the data and your seat stay.",
-    "Le tableau de bord montre les équipes où votre compte a une place. Connectez-vous avec le compte qui a reçu l'invitation, ou ouvrez le lien d'invitation.": "The dashboard shows the teams where your account holds a seat. Sign in with the account that received the invitation, or open the invitation link.",
-    "Connectez-vous pour voir vos équipes.": "Sign in to see your teams.",
+    "Entraîneur, vous retrouvez les équipes où votre compte a une place ; athlète, vos propres séances. C'est le même compte que dans l'app. Connectez-vous avec celui qui a reçu l'invitation, ou ouvrez le lien d'invitation.": "As a coach you find the teams where your account holds a seat; as an athlete, your own sessions. It is the same account as in the app. Sign in with the one that received the invitation, or open the invitation link.",
+    "Connectez-vous pour continuer.": "Sign in to continue.",
     "Mot de passe oublié ?": "Forgot password?",
     "Saisissez d'abord l'adresse du compte.": "Enter the account's address first.",
     "Si un compte existe pour cette adresse, un e-mail vient d'y être envoyé pour choisir un nouveau mot de passe. Pensez à regarder dans les indésirables.": "If an account exists for this address, an e-mail to choose a new password has just been sent to it. Check your spam folder too.",
@@ -2006,6 +2014,17 @@
     });
   }
   let athletes = [];
+  /// Vrai quand la page est ouverte par un athlète, sur ses seules données.
+  ///
+  /// Ce n'est pas un rôle au sens des règles — elles ne connaissent que des
+  /// sièges — mais la forme de la page : un athlète arrive sans siège
+  /// d'entraîneur, ne peut lire personne d'autre, et n'a donc ni grille, ni
+  /// invitations, ni comparaison aux pairs.
+  let athleteMode = false;
+  /// Posé une fois, à l'arrivée des premières séances : ensuite l'athlète
+  /// navigue, et le relancer à chaque instantané le ramènerait de force sur
+  /// sa dernière séance au milieu de sa lecture.
+  let athleteLanded = false;
   const activeAthletes = new Set();
   const knownAthleteIds = new Set();
   const sessionUnsubByAthlete = new Map();
@@ -2157,6 +2176,8 @@
     a.lastSessionIsTest = last ? !!last.isTest : false;
     a.lastSessionIsConditioning = last ? !!last.isConditioning : false;
     a.lastSessionIsFlatwater = last ? !!last.isFlatwater : false;
+    a.heartRate = last ? last.heartRate : null;
+    a.hrThresholds = last ? last.hrThresholds : null;
     // Morning tests, most recent last. A missing day stays missing — never
     // interpolated: a gap in the series is itself the signal, and often the
     // first one, since an athlete who stops testing is usually an athlete
@@ -2417,6 +2438,247 @@
     renderCalFilters();
     if (viewCalendar.classList.contains("active")) renderCalendar();
     if (viewHrv.classList.contains("active")) renderHrvGrid();
+    // L'athlète atterrit sur sa dernière séance : c'est ce qu'il vient voir,
+    // et une page d'accueil le ferait cliquer une fois pour rien.
+    if (athleteMode && !athleteLanded) {
+      const mine = athletes[0];
+      if (mine && (mine.sessions || []).length) {
+        athleteLanded = true;
+        renderDetail(mine.id, null);
+      }
+    }
+  }
+
+  /// Branche les écoutes d'un athlète : ses séances, ses tests, les seuils et
+  /// les remarques de son entraîneur.
+  ///
+  /// Sortie du parcours par équipe parce qu'il y a maintenant deux façons
+  /// d'arriver sur un athlète : le roster d'une équipe, pour l'entraîneur, et
+  /// son propre compte, pour l'athlète. La découverte diffère, les écoutes
+  /// sont les mêmes — et chacune se garde par son `Map`, donc appeler deux
+  /// fois pour le même athlète ne double rien.
+  function listenToAthlete(db, a) {
+    const id = a.id;
+    if (!sessionUnsubByAthlete.has(id)) {
+      const sessionsCol = collection(db, "athletes", id, "sessions");
+      const unsub = onSnapshot(sessionsCol, sessSnap => {
+        a.sessions = sessSnap.docs.map(d => {
+          const s = d.data();
+          const dateObj = s.date && s.date.toDate ? s.date.toDate() : new Date(s.date);
+          return {
+            // The document id, because a date does not identify a session:
+            // four of them in one day is an ordinary test morning.
+            id: d.id,
+            date: isoDate(dateObj),
+            // The full instant, kept alongside the day so several sessions
+            // in one day can be ordered and told apart.
+            startedAt: dateObj.getTime(),
+            startedAtLabel: dateObj.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }),
+            duration: Math.round((s.durationSeconds || 0) / 60),
+            hr: [s.hrZone1Seconds || 0, s.hrZone2Seconds || 0, s.hrZone3Seconds || 0],
+            mech: [s.mechZone1Seconds || 0, s.mechZone2Seconds || 0, s.mechZone3Seconds || 0],
+            aboveAnchor: s.secondsAboveAnchor || 0,
+            // Ce que l'analyse a retiré du temps compté : la marche vers
+            // l'eau, et les passages sans effort. `null` plutôt que 0 sur
+            // une séance synchronisée avant le build 71 — la somme des
+            // zones y est tout aussi courte que la durée, mais la cause
+            // n'a pas voyagé, et annoncer « 0 min de marche » serait une
+            // affirmation fausse là où il n'y a qu'une absence.
+            excludedWalking: typeof s.excludedWalkingSeconds === "number" ? s.excludedWalkingSeconds : null,
+            inactive: typeof s.inactiveSeconds === "number" ? s.inactiveSeconds : null,
+            rpe: (s.perceivedExertion === undefined || s.perceivedExertion === null) ? null : s.perceivedExertion,
+            // Les sensations déclarées, 1 à 5. Lues comme le RPE : une
+            // séance synchronisée avant le build 75 n'en porte pas, et
+            // `null` dit « pas déclaré » là où 0 dirait « horrible ».
+            feeling: (s.feeling === undefined || s.feeling === null) ? null : s.feeling,
+            // La pointe de chaque départ de rampe. `null` = séance non
+            // jugeable (pas les trois axes, ou analysée avant le build
+            // 77) ; `[]` = regardée, aucun saut. Les deux ne s'affichent
+            // pas pareil, donc on ne les confond pas ici.
+            rampJumpPeaksG: Array.isArray(s.rampJumpPeaksG) ? s.rampJumpPeaksG : null,
+            // A session pushed without a boat was shown as K1 on the phone:
+            // until build 17 the app stored its default only once the
+            // athlete changed it. Read the same way here, or the session
+            // counts towards no record and no comparison. PPG has no boat.
+            boatType: s.boatType || (s.isConditioning ? null : "K1"),
+            // Séance sur le plat : à effort égal le tronc y accélère
+            // moins qu'en eau vive, donc elle a sa propre référence 45 s
+            // et ses propres records. Absente d'une séance synchronisée
+            // avant le build 87, et c'est exact — le plat n'existait pas
+            // comme catégorie.
+            isFlatwater: !!s.isFlatwater,
+            isTest: !!s.isTest,
+            isConditioning: !!s.isConditioning,
+            strokeSignal: Array.isArray(s.bestNineSecondsSignal) ? s.bestNineSecondsSignal : null,
+            strokeRateHz: s.bestNineSecondsRateHz || 0,
+            // La courbe cardiaque, un point par seconde, `null` là où
+            // rien n'a été mesuré. `null` pour le tout : une séance
+            // synchronisée avant le build 88 n'en porte pas, et un
+            // tableau vide dirait « mesurée, plate », ce qui est faux.
+            heartRate: Array.isArray(s.heartRateBpm) ? s.heartRateBpm : null,
+            // Les deux seuils contre lesquels **cette séance-là** a été
+            // lue. Absents avant le build 88 : la courbe se trace alors
+            // en une seule couleur plutôt que coloriée au hasard.
+            hrThresholds: (typeof s.hrThresholdLow === "number" && typeof s.hrThresholdHigh === "number"
+                           && s.hrThresholdHigh > s.hrThresholdLow)
+              ? [s.hrThresholdLow, s.hrThresholdHigh] : null,
+            name: (s.name || "").trim(),
+            mechanicalPeaks: s.mechanicalPeaks || {}
+          };
+        });
+        deriveAthlete(a);
+        onDataChanged();
+      }, err => listenerFailed("sessions", err));
+      sessionUnsubByAthlete.set(id, unsub);
+    }
+
+    // Morning tests. A separate collection and a separate listener: they
+    // arrive on their own rhythm — one a day, at dawn — and a session
+    // syncing in the evening should not wait on them or vice versa.
+    // Thresholds the coach set for this athlete, in a document the phone
+    // never writes — so there is one owner and no write conflict.
+    if (!hrvConfigUnsubByAthlete.has(id)) {
+      const cfgDoc = doc(db, "athletes", id, "config", "hrvThresholds");
+      // The error callback is not optional here. Without it a denied read
+      // fails silently, the editor falls back to the defaults, and nothing
+      // looks wrong — which is exactly how a rule that never covered the
+      // config subcollection went unnoticed until somebody pressed Save.
+      const unsubCfg = onSnapshot(cfgDoc, snap => {
+        a.hrvThresholds = snap.exists() ? snap.data() : null;
+        deriveAthlete(a);
+        onDataChanged();
+      }, err => {
+        a.hrvThresholdsError = err.message;
+        // A failure hidden inside a closed drawer is the same silence this
+        // whole class of bug lived in, so it goes to the sync line too.
+        listenerFailed(t("Seuils de fatigue"), err);
+        onDataChanged();
+      });
+      hrvConfigUnsubByAthlete.set(id, unsubCfg);
+    }
+
+    // The coach's remarks, in a document only the coach writes — same
+    // ownership as the thresholds, so there is never a write to reconcile
+    // with the phone, which only reads.
+    if (!hrvNotesUnsubByAthlete.has(id)) {
+      const notesDoc = doc(db, "athletes", id, "config", "coachNotes");
+      const unsubNotes = onSnapshot(notesDoc, snap => {
+        a.coachNotes = snap.exists() ? snap.data() : {};
+        onDataChanged();
+      }, err => listenerFailed(t("Remarques"), err));
+      hrvNotesUnsubByAthlete.set(id, unsubNotes);
+    }
+
+    if (!hrvUnsubByAthlete.has(id)) {
+      const hrvCol = collection(db, "athletes", id, "hrv");
+      const unsubHrv = onSnapshot(hrvCol, hrvSnap => {
+        const mapped = hrvSnap.docs.map(d => {
+          const t = d.data();
+          const when = t.date && t.date.toDate ? t.date.toDate() : new Date(t.date);
+          return {
+            // The document id: a note the coach writes is filed against
+            // the test it is about, and a date is not an identity — four
+            // tests in one day is an ordinary morning of trials.
+            id: d.id,
+            date: isoDate(when),
+            // LF and HF individually, not only their ratio: every one of
+            // Schmitt's five rules is expressed on LF and HF apart, and a
+            // ratio cannot be taken back apart. They were missing here
+            // while the app was sending them, so the cascade compared
+            // undefined against undefined and could never fire — the whole
+            // fatigue reading was dead on this side and said nothing.
+            // A position that could not be analysed is absent from the
+            // document — the app omits its fields rather than writing
+            // zeros (see HRVTestSyncPayload). The `> 0` is not
+            // belt-and-braces: a mean heart rate of zero is not a reading
+            // any body produces, so it catches the same thing whichever
+            // way absence was encoded, including documents written by an
+            // app version that predates the distinction.
+            //
+            // It matters because zero is not neutral here. Read as a
+            // measurement it becomes −100 % against any reference, which
+            // trips the peripheral-regulation rule every time: a truncated
+            // morning was being reported to the coach as the most alarming
+            // pattern in the cascade.
+            complete: t.supineMeanHR > 0 && t.standingMeanHR > 0,
+            supine: { hr: t.supineMeanHR || 0, rmssd: t.supineRMSSD || 0,
+                      tp: t.supineTotalPower || 0, lfhf: t.supineLFOverHF || 0,
+                      lf: t.supineLF || 0, hf: t.supineHF || 0 },
+            standing: { hr: t.standingMeanHR || 0, rmssd: t.standingRMSSD || 0,
+                        tp: t.standingTotalPower || 0, lfhf: t.standingLFOverHF || 0,
+                        lf: t.standingLF || 0, hf: t.standingHF || 0 },
+            // The five answers are never sent — only this. See
+            // HRVTestSyncPayload on the app side.
+            wellness: (t.wellnessScore === undefined || t.wellnessScore === null) ? null : t.wellnessScore,
+            reliable: t.isReliable !== false,
+            // The beats themselves, when the phone that sent this test was
+            // new enough to include them. Null — not an empty array — for
+            // everything synced before, so the card can say "no curve for
+            // this one" rather than draw a flat line through nothing.
+            supineRR: Array.isArray(t.supineRR) ? t.supineRR : null,
+            standingRR: Array.isArray(t.standingRR) ? t.standingRR : null
+          };
+        }).sort((x, y) => x.date.localeCompare(y.date));
+
+        // A test whose stream failed halfway carries one position or
+        // neither. It is kept apart rather than mixed in: every panel here
+        // reads `a.hrv` for medians, deltas and the cascade, and a missing
+        // position read as zero would quietly move all of them. It still
+        // has to be *visible* — a morning that failed is not a morning
+        // without a test, and the difference is the coach's to see.
+        a.hrv = mapped.filter(x => x.complete);
+        a.hrvPartial = mapped.filter(x => !x.complete);
+        deriveAthlete(a);
+        onDataChanged();
+      }, err => listenerFailed("HRV", err));
+      hrvUnsubByAthlete.set(id, unsubHrv);
+    }
+  }
+
+  /// L'enregistrement athlète de ce compte, par `users/{uid}.athleteId`.
+  ///
+  /// Le téléphone l'écrit à chaque lancement. C'est le seul chemin : la
+  /// collection `athletes` n'est pas énumérable, et le roster d'une équipe ne
+  /// se liste qu'avec une casquette d'entraîneur — deux refus voulus.
+  async function myAthleteId(db, user) {
+    try {
+      const snap = await getDoc(doc(db, "users", user.uid));
+      const id = snap.exists() ? snap.data().athleteId : null;
+      return (typeof id === "string" && id) ? id : null;
+    } catch (e) {
+      listenerFailed(t("Fiche athlète"), e);
+      return null;
+    }
+  }
+
+  /// La page vue par son athlète : une seule fiche, la sienne.
+  async function startAthleteMode(db, id) {
+    athleteMode = true;
+    const title = document.querySelector(".top h1");
+    if (title) title.textContent = t("Mes séances");
+    for (const which of ["newTeamBtn", "inviteBtn", "teamName", "teamSelect"]) {
+      const node = document.getElementById(which);
+      if (node) node.hidden = true;
+    }
+    const guide = document.getElementById("guideLink");
+    if (guide) guide.href = "guide.html#athlete";
+
+    const a = ensureAthlete(id);
+    // Le nom et le genre viennent de l'enregistrement lui-même : le roster,
+    // qui les porte pour l'entraîneur, est fermé à l'athlète.
+    try {
+      const snap = await getDoc(doc(db, "athletes", id));
+      if (snap.exists()) {
+        a.name = snap.data().name || a.name;
+        a.gender = snap.data().gender || a.gender;
+      }
+    } catch (e) { listenerFailed(t("Fiche athlète"), e); }
+    listenToAthlete(db, a);
+    lastSyncEl.textContent = t("Connecté en direct");
+    // Un premier rendu sans attendre un instantané : un athlète qui n'a
+    // encore rien synchronisé doit lire « en attente de la première séance »
+    // plutôt qu'une page blanche.
+    onDataChanged();
   }
 
   function startListening(db) {
@@ -2445,169 +2707,7 @@
         a.name = data.name || a.name;
         a.gender = data.gender || a.gender;
 
-        if (!sessionUnsubByAthlete.has(id)) {
-          const sessionsCol = collection(db, "athletes", id, "sessions");
-          const unsub = onSnapshot(sessionsCol, sessSnap => {
-            a.sessions = sessSnap.docs.map(d => {
-              const s = d.data();
-              const dateObj = s.date && s.date.toDate ? s.date.toDate() : new Date(s.date);
-              return {
-                // The document id, because a date does not identify a session:
-                // four of them in one day is an ordinary test morning.
-                id: d.id,
-                date: isoDate(dateObj),
-                // The full instant, kept alongside the day so several sessions
-                // in one day can be ordered and told apart.
-                startedAt: dateObj.getTime(),
-                startedAtLabel: dateObj.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }),
-                duration: Math.round((s.durationSeconds || 0) / 60),
-                hr: [s.hrZone1Seconds || 0, s.hrZone2Seconds || 0, s.hrZone3Seconds || 0],
-                mech: [s.mechZone1Seconds || 0, s.mechZone2Seconds || 0, s.mechZone3Seconds || 0],
-                aboveAnchor: s.secondsAboveAnchor || 0,
-                // Ce que l'analyse a retiré du temps compté : la marche vers
-                // l'eau, et les passages sans effort. `null` plutôt que 0 sur
-                // une séance synchronisée avant le build 71 — la somme des
-                // zones y est tout aussi courte que la durée, mais la cause
-                // n'a pas voyagé, et annoncer « 0 min de marche » serait une
-                // affirmation fausse là où il n'y a qu'une absence.
-                excludedWalking: typeof s.excludedWalkingSeconds === "number" ? s.excludedWalkingSeconds : null,
-                inactive: typeof s.inactiveSeconds === "number" ? s.inactiveSeconds : null,
-                rpe: (s.perceivedExertion === undefined || s.perceivedExertion === null) ? null : s.perceivedExertion,
-                // Les sensations déclarées, 1 à 5. Lues comme le RPE : une
-                // séance synchronisée avant le build 75 n'en porte pas, et
-                // `null` dit « pas déclaré » là où 0 dirait « horrible ».
-                feeling: (s.feeling === undefined || s.feeling === null) ? null : s.feeling,
-                // La pointe de chaque départ de rampe. `null` = séance non
-                // jugeable (pas les trois axes, ou analysée avant le build
-                // 77) ; `[]` = regardée, aucun saut. Les deux ne s'affichent
-                // pas pareil, donc on ne les confond pas ici.
-                rampJumpPeaksG: Array.isArray(s.rampJumpPeaksG) ? s.rampJumpPeaksG : null,
-                // A session pushed without a boat was shown as K1 on the phone:
-                // until build 17 the app stored its default only once the
-                // athlete changed it. Read the same way here, or the session
-                // counts towards no record and no comparison. PPG has no boat.
-                boatType: s.boatType || (s.isConditioning ? null : "K1"),
-                // Séance sur le plat : à effort égal le tronc y accélère
-                // moins qu'en eau vive, donc elle a sa propre référence 45 s
-                // et ses propres records. Absente d'une séance synchronisée
-                // avant le build 87, et c'est exact — le plat n'existait pas
-                // comme catégorie.
-                isFlatwater: !!s.isFlatwater,
-                isTest: !!s.isTest,
-                isConditioning: !!s.isConditioning,
-                strokeSignal: Array.isArray(s.bestNineSecondsSignal) ? s.bestNineSecondsSignal : null,
-                strokeRateHz: s.bestNineSecondsRateHz || 0,
-                name: (s.name || "").trim(),
-                mechanicalPeaks: s.mechanicalPeaks || {}
-              };
-            });
-            deriveAthlete(a);
-            onDataChanged();
-          }, err => listenerFailed("sessions", err));
-          sessionUnsubByAthlete.set(id, unsub);
-        }
-
-        // Morning tests. A separate collection and a separate listener: they
-        // arrive on their own rhythm — one a day, at dawn — and a session
-        // syncing in the evening should not wait on them or vice versa.
-        // Thresholds the coach set for this athlete, in a document the phone
-        // never writes — so there is one owner and no write conflict.
-        if (!hrvConfigUnsubByAthlete.has(id)) {
-          const cfgDoc = doc(db, "athletes", id, "config", "hrvThresholds");
-          // The error callback is not optional here. Without it a denied read
-          // fails silently, the editor falls back to the defaults, and nothing
-          // looks wrong — which is exactly how a rule that never covered the
-          // config subcollection went unnoticed until somebody pressed Save.
-          const unsubCfg = onSnapshot(cfgDoc, snap => {
-            a.hrvThresholds = snap.exists() ? snap.data() : null;
-            deriveAthlete(a);
-            onDataChanged();
-          }, err => {
-            a.hrvThresholdsError = err.message;
-            // A failure hidden inside a closed drawer is the same silence this
-            // whole class of bug lived in, so it goes to the sync line too.
-            listenerFailed(t("Seuils de fatigue"), err);
-            onDataChanged();
-          });
-          hrvConfigUnsubByAthlete.set(id, unsubCfg);
-        }
-
-        // The coach's remarks, in a document only the coach writes — same
-        // ownership as the thresholds, so there is never a write to reconcile
-        // with the phone, which only reads.
-        if (!hrvNotesUnsubByAthlete.has(id)) {
-          const notesDoc = doc(db, "athletes", id, "config", "coachNotes");
-          const unsubNotes = onSnapshot(notesDoc, snap => {
-            a.coachNotes = snap.exists() ? snap.data() : {};
-            onDataChanged();
-          }, err => listenerFailed(t("Remarques"), err));
-          hrvNotesUnsubByAthlete.set(id, unsubNotes);
-        }
-
-        if (!hrvUnsubByAthlete.has(id)) {
-          const hrvCol = collection(db, "athletes", id, "hrv");
-          const unsubHrv = onSnapshot(hrvCol, hrvSnap => {
-            const mapped = hrvSnap.docs.map(d => {
-              const t = d.data();
-              const when = t.date && t.date.toDate ? t.date.toDate() : new Date(t.date);
-              return {
-                // The document id: a note the coach writes is filed against
-                // the test it is about, and a date is not an identity — four
-                // tests in one day is an ordinary morning of trials.
-                id: d.id,
-                date: isoDate(when),
-                // LF and HF individually, not only their ratio: every one of
-                // Schmitt's five rules is expressed on LF and HF apart, and a
-                // ratio cannot be taken back apart. They were missing here
-                // while the app was sending them, so the cascade compared
-                // undefined against undefined and could never fire — the whole
-                // fatigue reading was dead on this side and said nothing.
-                // A position that could not be analysed is absent from the
-                // document — the app omits its fields rather than writing
-                // zeros (see HRVTestSyncPayload). The `> 0` is not
-                // belt-and-braces: a mean heart rate of zero is not a reading
-                // any body produces, so it catches the same thing whichever
-                // way absence was encoded, including documents written by an
-                // app version that predates the distinction.
-                //
-                // It matters because zero is not neutral here. Read as a
-                // measurement it becomes −100 % against any reference, which
-                // trips the peripheral-regulation rule every time: a truncated
-                // morning was being reported to the coach as the most alarming
-                // pattern in the cascade.
-                complete: t.supineMeanHR > 0 && t.standingMeanHR > 0,
-                supine: { hr: t.supineMeanHR || 0, rmssd: t.supineRMSSD || 0,
-                          tp: t.supineTotalPower || 0, lfhf: t.supineLFOverHF || 0,
-                          lf: t.supineLF || 0, hf: t.supineHF || 0 },
-                standing: { hr: t.standingMeanHR || 0, rmssd: t.standingRMSSD || 0,
-                            tp: t.standingTotalPower || 0, lfhf: t.standingLFOverHF || 0,
-                            lf: t.standingLF || 0, hf: t.standingHF || 0 },
-                // The five answers are never sent — only this. See
-                // HRVTestSyncPayload on the app side.
-                wellness: (t.wellnessScore === undefined || t.wellnessScore === null) ? null : t.wellnessScore,
-                reliable: t.isReliable !== false,
-                // The beats themselves, when the phone that sent this test was
-                // new enough to include them. Null — not an empty array — for
-                // everything synced before, so the card can say "no curve for
-                // this one" rather than draw a flat line through nothing.
-                supineRR: Array.isArray(t.supineRR) ? t.supineRR : null,
-                standingRR: Array.isArray(t.standingRR) ? t.standingRR : null
-              };
-            }).sort((x, y) => x.date.localeCompare(y.date));
-
-            // A test whose stream failed halfway carries one position or
-            // neither. It is kept apart rather than mixed in: every panel here
-            // reads `a.hrv` for medians, deltas and the cascade, and a missing
-            // position read as zero would quietly move all of them. It still
-            // has to be *visible* — a morning that failed is not a morning
-            // without a test, and the difference is the coach's to see.
-            a.hrv = mapped.filter(x => x.complete);
-            a.hrvPartial = mapped.filter(x => !x.complete);
-            deriveAthlete(a);
-            onDataChanged();
-          }, err => listenerFailed("HRV", err));
-          hrvUnsubByAthlete.set(id, unsubHrv);
-        }
+        listenToAthlete(db, a);
 
         if (sessionUnsubByAthlete.has(id)) {
           deriveAthlete(a);
@@ -2709,7 +2809,7 @@
           '<button data-mode="signIn"' + (creating ? "" : ' class="active"') + ">" + esc(t("Se connecter")) + "</button>" +
           '<button data-mode="create"' + (creating ? ' class="active"' : "") + ">" + esc(t("Créer un compte")) + "</button>" +
         "</div>" +
-        "<p>" + t("Le tableau de bord montre les équipes où votre compte a une place. Connectez-vous avec le compte qui a reçu l'invitation, ou ouvrez le lien d'invitation.") + "</p>" +
+        "<p>" + t("Entraîneur, vous retrouvez les équipes où votre compte a une place ; athlète, vos propres séances. C'est le même compte que dans l'app. Connectez-vous avec celui qui a reçu l'invitation, ou ouvrez le lien d'invitation.") + "</p>" +
         // Google first: on the machine a coach actually uses, it is one click
         // and no password to remember. The e-mail form stays for everyone else.
         '<button id="accountGoogle">' + GOOGLE_MARK + "<span>" + esc(t("Continuer avec Google")) + "</span></button>" +
@@ -2862,7 +2962,7 @@
     if (!user || user.isAnonymous) {
       // Since phase 03 a session without a seat reads nothing, so there is no
       // anonymous fallback any more: an empty page would only look broken.
-      lastSyncEl.textContent = t("Connectez-vous pour voir vos équipes.");
+      lastSyncEl.textContent = t("Connectez-vous pour continuer.");
       showAccount();
       return;
     }
@@ -2875,8 +2975,13 @@
       // No team remembered, or one this account does not coach — another
       // account's, or a team it has left: open the first it does coach.
       if (coached.length) { openTeam(coached[0].teamId); return; }
+      // Pas de casquette d'entraîneur : reste la sienne. Les règles lui
+      // ouvrent déjà son propre enregistrement depuis septembre ; il ne
+      // manquait que la page.
+      const mine = await myAthleteId(db, user);
+      if (mine) { await startAthleteMode(db, mine); return; }
       lastSyncEl.textContent = seats.length
-        ? t("Ce compte a seulement une place d'athlète : le tableau de bord est réservé aux entraîneurs et aux propriétaires.")
+        ? t("Ce compte a une place d'athlète, mais aucune séance ne lui est encore rattachée : ouvrez l'app et synchronisez une fois.")
         : t("Aucune équipe : créez la vôtre avec « Créer une équipe », ou ouvrez le lien d'invitation qu'on vous a envoyé — l'ouvrir vous donne votre place, avec le compte où vous êtes connecté.");
       return;
     }
@@ -3154,6 +3259,110 @@
       <path d="${path}" fill="none" stroke="var(--accent)" stroke-width="1.4" stroke-linejoin="round"/>
       <text x="4" y="${(padT + 9).toFixed(1)}" font-size="10" fill="var(--ink-muted)">${hi.toFixed(1)}</text>
       ${lo < 0 ? "" : `<text x="4" y="${(padT + plotH).toFixed(1)}" font-size="10" fill="var(--ink-muted)">${lo.toFixed(1)}</text>`}
+      ${dots.join("")}
+    </svg>`;
+  }
+
+  /// La courbe cardiaque de la séance affichée, coloriée par zone.
+  ///
+  /// **Les seuils viennent de la séance, pas de l'athlète.** Ils ont voyagé
+  /// avec elle (`hrThresholdLow`/`High`), si bien qu'une séance de janvier
+  /// reste coloriée comme elle a été lue en janvier, même si l'athlète a
+  /// remonté ses seuils depuis. Sans eux — toute séance d'avant le build 88 —
+  /// la courbe se trace en une seule couleur plutôt que de mentir.
+  function hrCurveSVG(a) {
+    const raw = a.heartRate;
+    if (!Array.isArray(raw) || raw.length < 10) return "";
+
+    const w = 560, h = 180, padL = 34, padT = 12, padB = 26;
+    const plotW = w - padL - 8, plotH = h - padT - padB;
+
+    // Un point par pixel, pas un par seconde : une heure fait 3 600 valeurs
+    // pour 520 pixels de large, donc l'œil n'y gagnerait rien et la page y
+    // perdrait trois mille segments de chemin. Une seconde sans mesure ne
+    // tire pas la moyenne vers le bas — elle est simplement absente, et un
+    // seau entièrement vide laisse un trou dans la courbe.
+    const buckets = Math.min(raw.length, 520);
+    const per = raw.length / buckets;
+    const pts = [];
+    for (let b = 0; b < buckets; b++) {
+      let sum = 0, n = 0;
+      for (let i = Math.floor(b * per); i < Math.floor((b + 1) * per); i++) {
+        const v = raw[i];
+        if (typeof v === "number" && v > 0) { sum += v; n++; }
+      }
+      pts.push(n ? sum / n : null);
+    }
+    const vals = pts.filter(v => v !== null);
+    if (vals.length < 2) return "";
+
+    const lo = Math.min(...vals), hi = Math.max(...vals);
+    const bot = Math.floor((lo - 4) / 10) * 10, top = Math.ceil((hi + 4) / 10) * 10;
+    const span = (top - bot) || 1;
+    const x = i => padL + (i / (buckets - 1)) * plotW;
+    const y = v => padT + plotH - ((v - bot) / span) * plotH;
+
+    const th = a.hrThresholds;
+    const zoneOf = v => !th ? 0 : (v < th[0] ? 1 : (v < th[1] ? 2 : 3));
+    const COLOURS = ["var(--accent)", "var(--i1)", "var(--i2)", "var(--i3)"];
+
+    // Un tracé par passage continu dans une même zone. Le point de bascule
+    // appartient aux deux, sinon la couleur changerait en laissant un blanc.
+    const runs = [];
+    let run = null;
+    pts.forEach((v, i) => {
+      if (v === null) { run = null; return; }
+      const z = zoneOf(v);
+      if (!run || run.z !== z) {
+        const start = run ? [run.last] : [];
+        run = { z, d: start.concat([[x(i), y(v)]]), last: [x(i), y(v)] };
+        runs.push(run);
+      } else {
+        run.d.push([x(i), y(v)]);
+        run.last = [x(i), y(v)];
+      }
+    });
+    const paths = runs.filter(r => r.d.length > 1).map(r =>
+      `<path d="${r.d.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join("")}"` +
+      ` fill="none" stroke="${COLOURS[r.z]}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>`
+    ).join("");
+
+    // Les seuils, en pointillés : la couleur dit la zone, le trait dit où
+    // elle bascule — et l'entraîneur lit la valeur sans la chercher.
+    const guides = !th ? "" : th.filter(v => v > bot && v < top).map(v =>
+      `<line x1="${padL}" y1="${y(v).toFixed(1)}" x2="${(w - 8).toFixed(1)}" y2="${y(v).toFixed(1)}"` +
+      ` stroke="var(--border)" stroke-width="1" stroke-dasharray="3 3"/>` +
+      `<text x="${(w - 10).toFixed(1)}" y="${(y(v) - 3).toFixed(1)}" text-anchor="end" font-size="9" fill="var(--ink-muted)">${Math.round(v)}</text>`
+    ).join("");
+
+    // Une graduation toutes les 5, 10 ou 15 minutes selon la durée, pour en
+    // garder quatre à huit quelle que soit la séance.
+    const totalMin = raw.length / 60;
+    const step = totalMin <= 25 ? 5 : (totalMin <= 60 ? 10 : (totalMin <= 120 ? 20 : 30));
+    const ticks = [];
+    for (let m = 0; m <= totalMin; m += step) {
+      const px = x((m * 60 / per));
+      if (px > w - 10) break;
+      ticks.push(`<line x1="${px.toFixed(1)}" y1="${padT}" x2="${px.toFixed(1)}" y2="${(padT + plotH).toFixed(1)}" stroke="var(--border)" stroke-width="1"/>`);
+      ticks.push(`<text x="${px.toFixed(1)}" y="${h - 8}" text-anchor="middle" font-size="10" fill="var(--ink-muted)">${m}</text>`);
+    }
+
+    // Une cible de survol tous les quinze points : assez pour lire n'importe
+    // quel passage, assez peu pour ne pas poser cinq cents cercles.
+    const dots = [];
+    for (let i = 0; i < buckets; i += Math.max(1, Math.round(buckets / 36))) {
+      if (pts[i] === null) continue;
+      const sec = Math.round((i + 0.5) * per);
+      dots.push(`<circle class="hoverpt" cx="${x(i).toFixed(1)}" cy="${y(pts[i]).toFixed(1)}" r="5" fill="transparent"` +
+                ` data-label="${fmtMinSec(sec)}" data-value="${Math.round(pts[i])} bpm"/>`);
+    }
+
+    return `<svg width="100%" viewBox="0 0 ${w} ${h}" role="img" aria-label="${t("Fréquence cardiaque seconde par seconde")}">
+      ${ticks.join("")}
+      ${guides}
+      ${paths}
+      <text x="4" y="${(padT + 9).toFixed(1)}" font-size="10" fill="var(--ink-muted)">${Math.round(top)}</text>
+      <text x="4" y="${(padT + plotH).toFixed(1)}" font-size="10" fill="var(--ink-muted)">${Math.round(bot)}</text>
       ${dots.join("")}
     </svg>`;
   }
@@ -4545,7 +4754,10 @@
     const xLabels = a.history.map((p,i) => `<text class="ts" x="${pts[i][0].toFixed(1)}" y="${h-6}" text-anchor="middle" fill="var(--ink-muted)" font-size="10">${p.d}</text>`).join("");
     const gridLine = `<line x1="${padL}" y1="${padT+plotH}" x2="${w-8}" y2="${padT+plotH}" stroke="var(--border)" stroke-width="1"/>`;
 
-    const radar = radarSVG(a);
+    const hrCurve = hrCurveSVG(a);
+    // Le radar compare aux pairs, que les règles ferment à l'athlète : en
+    // mode athlète il n'est ni dessiné ni calculé.
+    const radar = athleteMode ? { svg: "", peerCount: 0 } : radarSVG(a);
     const categoryLabel = `${GENDER_LABEL[a.gender]} · ${a.boatType}`;
     const radarNote = radar.peerCount <= 1
       ? `<p class="empty-note" style="margin-top:0.6rem">${t("Seul(e) athlète")} ${categoryLabel} ${t("— pas de comparaison possible.")}</p>`
@@ -4553,7 +4765,7 @@
 
     return `
       <div class="detail-head">
-        <button class="back-btn" id="backBtn">${t("‹ Retour à la vue d'ensemble")}</button>
+        ${athleteMode ? "" : `<button class="back-btn" id="backBtn">${t("‹ Retour à la vue d'ensemble")}</button>`}
       </div>
       <p class="detail-title">${esc(a.name)}</p>
       <div class="session-head">
@@ -4584,6 +4796,13 @@
             </div>
           </div>`}
           ${excludedHTML(a)}
+        </div>
+        <div class="detail-section" style="grid-column:1/-1">
+          <h3>${t("Fréquence cardiaque — séance")}<button class="help" aria-label="${t("Explication")}">?<span>${t("La fréquence cardiaque, seconde par seconde, coloriée par zone quand les seuils de la séance ont voyagé avec elle. Les creux sont les pauses et la marche : elles comptent dans la durée de la séance, pas dans les temps en zones.")}</span></button></h3>
+          ${hrCurve ? `
+          <div class="chart-wrap">${hrCurve}<div class="tooltip"></div></div>
+          <p class="chart-note">${t("minutes")}${a.hrThresholds ? "" : " · " + t("Seuils non reçus : la courbe est tracée d'une seule couleur.")}</p>`
+          : `<p class="empty-note">${t("Séance synchronisée avant le build 88 : la courbe cardiaque n'avait pas encore voyagé. Elle apparaîtra sur les séances suivantes.")}</p>`}
         </div>
         ${!a.strokeSignal ? "" : `
         <div class="detail-section" style="grid-column:1/-1">
@@ -4625,6 +4844,7 @@
             ? `<p class="chart-note">${t("Survole un point du record pour voir sa valeur et la date où il a été établi.")}</p>`
             : `<p class="chart-note invite-warn">${t("Embarcation non renseignée sur cette séance — aucun record comparable. L'athlète peut la choisir dans le détail de la séance.")}</p>`}
         </div>
+        ${athleteMode ? "" : `
         <div class="detail-section">
           <h3>${t("Records tous temps par fenêtre — % du meilleur de la catégorie (échelle 50-100 %)")}</h3>
           <div class="chart-wrap">
@@ -4633,7 +4853,7 @@
           </div>
           ${radarNote}
           ${boatPickerHTML(a)}
-        </div>
+        </div>`}
         <div class="detail-section">
           <h3>${t("Test HRV du matin")}<button class="help" aria-label="${t("Explication")}">?<span>${t("Le dernier test orthostatique de l'athlète et les quatre écarts sur lesquels la cascade de motifs se prononce. Les seuils qui les interprètent sont juste en dessous.")}</span></button></h3>
           ${hrvDetailHTML(a)}
@@ -4690,8 +4910,10 @@
         </article>`;
       }
     });
+    // En mode athlète, la grille ne garde que le cas vide : une carte unique
+    // sous sa propre fiche ne dirait rien qu'elle ne dise déjà.
     grid.innerHTML = cards.length
-      ? cards.join("")
+      ? (athleteMode ? "" : cards.join(""))
       : `<p class="empty-note">${t("En attente de la première séance synchronisée…")}</p>`;
     grid.querySelectorAll(".card").forEach(card => {
       const open = () => showDetail(card.dataset.id);
@@ -4766,6 +4988,8 @@
       lastSessionIsFlatwater: !!s.isFlatwater,
       strokeSignal: s.strokeSignal,
       strokeRateHz: s.strokeRateHz,
+      heartRate: s.heartRate,
+      hrThresholds: s.hrThresholds,
       lastSessionName: s.name || "",
       lastSessionPeaks: s.mechanicalPeaks || {},
       lastSessionId: s.id,
@@ -4788,7 +5012,7 @@
         btn.addEventListener("click", () => renderDetail(id, btn.dataset.session || null));
       }
     }
-    document.getElementById("backBtn").addEventListener("click", () => {
+    document.getElementById("backBtn")?.addEventListener("click", () => {
       openDetailId = null;
       openDetailSession = null;
       detail.classList.remove("open");
@@ -5121,26 +5345,27 @@
             ${shown.kind === "partial" ? `
               ${hrvPartialHTML(shown.test)}
               ${hrvRateHTML(a, shown.test)}
-              ${hrvRemarksHTML(a, shown.test)}
+              ${athleteMode ? "" : hrvRemarksHTML(a, shown.test)}
             ` : `
               ${hrvBilanHTML(a, last) || `<p class="chart-note">${t("Pas encore de référence : il faut au moins un test antérieur pour calculer les écarts.")}</p>`}
               ${hrvMotifsHTML(a, last)}
               ${hrvRadarPanelHTML(a, last)}
               ${hrvRateHTML(a, shown.test)}
               ${hrvSuiviHTML(a, last)}
-              ${hrvRemarksHTML(a, shown.test)}
+              ${athleteMode ? "" : hrvRemarksHTML(a, shown.test)}
             `}
           </div>
           <!-- Last, and under the panels it governs: these eleven numbers
                decide what the Motifs panel says, so they belong beneath it
                rather than on a screen that never shows the cascade at all. -->
+          ${athleteMode ? "" : `
           <details class="drawer" style="margin-top:1rem">
             <summary>${t("Seuils de fatigue")}</summary>
             <div class="drawer-body">
               <p class="chart-note" style="margin:0 0 .8rem">${t("Les seuils de Schmitt, en pourcentage de variation contre la référence. Réglables par athlète : ce sont des repères calibrés sur une population, et un athlète peut en avoir besoin d'autres. Les valeurs par défaut sont celles du classeur d'origine.")}</p>
               ${thresholdEditor(a)}
             </div>
-          </details>
+          </details>`}
         </td></tr>`;
 
       return `<tr class="hrv-athlete ${open ? "open" : ""}" data-hrv-row="${esc(a.id)}">
