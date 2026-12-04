@@ -933,7 +933,9 @@
     "Aucun temps au-dessus de la référence — ou référence 45 s pas encore confirmée pour cet athlète.": "No time above the reference — or no 45 s reference confirmed for this athlete yet.",
     "Aucune séance depuis %d jours": "No session for %d days",
     "Charge cardio +%p % cette semaine (%a contre %b par semaine sur les 3 précédentes)": "Cardio load +%p% this week (%a against %b per week over the previous 3)",
-    ", dont I3 +%p % (%a contre %b)": ", including I3 +%p% (%a against %b)",
+    "par zone : %z": "by zone: %z",
+    "%l %a contre %b": "%l %a against %b",
+    "%l %a contre %b (%p %)": "%l %a against %b (%p%)",
     "Charge I3 +%p % cette semaine (%a contre %b par semaine sur les 3 précédentes), à volume cardio stable": "I3 load +%p% this week (%a against %b per week over the previous 3), at steady cardio volume",
     "Moins d'une minute en I3 sur %d jours, en %n séances": "Under a minute in I3 over %d days, across %n sessions",
     "Ressenti et mesure divergent : la séance jugée la plus dure (RPE %r, %d) n'est que la %ke plus chargée sur %n": "Perceived and measured disagree: the session rated hardest (RPE %r, %d) ranks only %k of %n by measured load",
@@ -2314,6 +2316,11 @@
     rampTrigger: 1.5,
     rampFloorSeconds: 30 * 60,
     rampI3FloorSeconds: 5 * 60,
+    // Le détail par zone écrit toujours les deux temps, et n'ajoute un
+    // pourcentage que si la base le supporte : une zone à deux minutes par
+    // semaine donne des « +400 % » que personne ne peut lire, et la règle
+    // entière perd son crédit avec eux.
+    rampZoneFloorSeconds: 5 * 60,
     // ② l'intensité absente
     flatDays: 14,
     flatMaxI3Seconds: 60,
@@ -2343,6 +2350,31 @@
   const zoneSum = (list, key) => list.reduce((acc, x) => acc + x[key][0] + x[key][1] + x[key][2], 0);
   const zoneWeighted = (x, key) => LOAD_RULES.zoneWeights.reduce((acc, w, i) => acc + w * x[key][i], 0);
   const pct = (now, was) => Math.round((now / was - 1) * 100);
+
+  /// Le détail des trois zones sur la même semaine et la même référence.
+  ///
+  /// **Une hausse ne dit pas la même chose selon la zone où elle a eu lieu** :
+  /// deux heures d'I1 de plus et deux heures d'I3 de plus sont deux semaines
+  /// différentes, et le total seul les confond. Demandé par Benoît le
+  /// 2026-12-04, qui lisait « +109 % » sans savoir d'où ça venait.
+  ///
+  /// Les deux temps sont toujours écrits ; le pourcentage, seulement quand la
+  /// base dépasse `rampZoneFloorSeconds` — voir là-bas pourquoi.
+  function zoneRampDetail(recent, reference) {
+    const parts = ["I1", "I2", "I3"].map((label, i) => {
+      const now = recent.reduce((acc, x) => acc + x.hr[i], 0);
+      const was = reference.reduce((acc, x) => acc + x.hr[i], 0) / LOAD_RULES.rampReferenceWeeks;
+      if (was < LOAD_RULES.rampZoneFloorSeconds) {
+        return t("%l %a contre %b").replace("%l", label)
+          .replace("%a", fmtLoad(now)).replace("%b", fmtLoad(was));
+      }
+      const p = pct(now, was);
+      return t("%l %a contre %b (%p %)").replace("%l", label)
+        .replace("%a", fmtLoad(now)).replace("%b", fmtLoad(was))
+        .replace("%p", (p >= 0 ? "+" : "−") + Math.abs(p));
+    });
+    return t("par zone : %z").replace("%z", parts.join(", "));
+  }
 
   /// ① La charge de la semaine contre les trois précédentes, sur le volume
   /// cardio et sur la seule I3 — une semaine de même volume mais trois fois
@@ -2378,17 +2410,14 @@
     const i3Up = wasI3 >= R.rampI3FloorSeconds && nowI3 >= wasI3 * R.rampTrigger;
 
     if (allUp) {
-      let note = t("Charge cardio +%p % cette semaine (%a contre %b par semaine sur les 3 précédentes)")
-        .replace("%p", pct(nowAll, wasAll)).replace("%a", fmtLoad(nowAll)).replace("%b", fmtLoad(wasAll));
-      if (i3Up) {
-        note += t(", dont I3 +%p % (%a contre %b)")
-          .replace("%p", pct(nowI3, wasI3)).replace("%a", fmtLoad(nowI3)).replace("%b", fmtLoad(wasI3));
-      }
-      return note;
+      return t("Charge cardio +%p % cette semaine (%a contre %b par semaine sur les 3 précédentes)")
+        .replace("%p", pct(nowAll, wasAll)).replace("%a", fmtLoad(nowAll)).replace("%b", fmtLoad(wasAll))
+        + " — " + zoneRampDetail(recent, reference);
     }
     if (i3Up) {
       return t("Charge I3 +%p % cette semaine (%a contre %b par semaine sur les 3 précédentes), à volume cardio stable")
-        .replace("%p", pct(nowI3, wasI3)).replace("%a", fmtLoad(nowI3)).replace("%b", fmtLoad(wasI3));
+        .replace("%p", pct(nowI3, wasI3)).replace("%a", fmtLoad(nowI3)).replace("%b", fmtLoad(wasI3))
+        + " — " + zoneRampDetail(recent, reference);
     }
     return null;
   }
