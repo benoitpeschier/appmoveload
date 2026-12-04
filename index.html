@@ -3322,12 +3322,14 @@
     const w = 560, h = 180, padL = 34, padT = 12, padB = 26;
     const plotW = w - padL - 8, plotH = h - padT - padB;
 
-    // Un point par pixel, pas un par seconde : une heure fait 3 600 valeurs
-    // pour 520 pixels de large, donc l'œil n'y gagnerait rien et la page y
-    // perdrait trois mille segments de chemin. Une seconde sans mesure ne
-    // tire pas la moyenne vers le bas — elle est simplement absente, et un
-    // seau entièrement vide laisse un trou dans la courbe.
-    const buckets = Math.min(raw.length, 520);
+    // Deux points par unité de `viewBox` plutôt qu'un : le SVG est posé en
+    // `width:100%` et s'étire à deux ou trois fois ses 560 unités sur un
+    // écran large, si bien qu'« un point par pixel » n'en faisait plus qu'un
+    // tous les quatre pixels réels — et une pointe de vingt secondes y
+    // perdait son sommet. Une seconde sans mesure ne tire pas la moyenne vers
+    // le bas : elle est simplement absente, et un seau entièrement vide
+    // laisse un trou dans la courbe.
+    const buckets = Math.min(raw.length, 1100);
     const per = raw.length / buckets;
     const pts = [];
     for (let b = 0; b < buckets; b++) {
@@ -3359,21 +3361,46 @@
     const zoneOf = v => !th ? 0 : (v < th[0] ? 1 : (v < th[1] ? 2 : 3));
     const COLOURS = ["var(--accent)", "var(--i1)", "var(--i2)", "var(--i3)"];
 
-    // Un tracé par passage continu dans une même zone. Le point de bascule
-    // appartient aux deux, sinon la couleur changerait en laissant un blanc.
+    // Un tracé par passage continu dans une même zone.
+    //
+    // **La couleur bascule sur le seuil lui-même, pas sur le point de mesure
+    // suivant.** Entre deux points qui encadrent un seuil, le point de
+    // croisement est calculé et devient la fin d'un tracé et le début du
+    // suivant : la frontière des couleurs tombe donc exactement sur le trait
+    // pointillé. Avant, elle tombait sur le point mesuré, et sur une pointe
+    // étroite — montée raide, redescente immédiate — un morceau de courbe
+    // au-dessus du seuil restait peint de la couleur du dessous, et un
+    // morceau du dessous de celle du dessus. Vu par Benoît le 2026-12-04.
+    //
+    // Un segment peut franchir les deux seuils d'un coup : la boucle avance
+    // de zone en zone, et pose un croisement par frontière traversée.
     const runs = [];
     let run = null;
+    const emit = (z, p) => {
+      if (!run || run.z !== z) { run = { z, d: [p] }; runs.push(run); }
+      else run.d.push(p);
+    };
+    let prev = null;
     pts.forEach((v, i) => {
-      if (v === null) { run = null; return; }
-      const z = zoneOf(v);
-      if (!run || run.z !== z) {
-        const start = run ? [run.last] : [];
-        run = { z, d: start.concat([[x(i), y(v)]]), last: [x(i), y(v)] };
-        runs.push(run);
+      if (v === null) { run = null; prev = null; return; }
+      const node = { v, x: x(i), y: y(v) };
+      if (!prev) {
+        emit(zoneOf(v), [node.x, node.y]);
       } else {
-        run.d.push([x(i), y(v)]);
-        run.last = [x(i), y(v)];
+        let z = zoneOf(prev.v);
+        const target = zoneOf(v);
+        while (z !== target) {
+          const next = z + (target > z ? 1 : -1);
+          const edge = th[Math.min(z, next) - 1];
+          const k = (edge - prev.v) / (node.v - prev.v);
+          const crossing = [prev.x + k * (node.x - prev.x), y(edge)];
+          emit(z, crossing);
+          emit(next, crossing);
+          z = next;
+        }
+        emit(z, [node.x, node.y]);
       }
+      prev = node;
     });
     const paths = runs.filter(r => r.d.length > 1).map(r =>
       `<path d="${r.d.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join("")}"` +
