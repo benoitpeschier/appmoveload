@@ -608,8 +608,10 @@
     box-shadow:var(--glass-shadow); border-radius:16px;
     padding:.8rem .9rem; }
   .hrv-panel .block-t:first-child { margin-top:0; }
-  .hr-chart { position:relative; }
-  .hr-chart .hr-hit { cursor:crosshair; }
+  .hr-chart { position:relative; -webkit-user-select:none; user-select:none; }
+  /* Un glissement sur le cadre est un zoom : sans `touch-action`, le doigt
+     zoome et fait défiler la page en même temps. */
+  .hr-chart .hr-hit { cursor:crosshair; touch-action:none; }
   .hr-readout { min-height:1.1em; margin:.2rem 0 0; font-variant-numeric:tabular-nums; }
   .note-input { width:100%; box-sizing:border-box; font:inherit; color:var(--ink);
     background:var(--card-bg); border:1px solid var(--border); border-radius:8px;
@@ -851,6 +853,8 @@
     "Afficher ou masquer cette zone": "Show or hide this zone",
     "Afficher ou masquer la tendance": "Show or hide the trend",
     "Évolution — impacts de rampe": "Load over time — ramp impacts",
+    "Évolution des impacts de rampe, jour par jour": "Ramp impacts over time, day by day",
+    "g cumulés": "cumulative g",
     "g cumulés par jour": "cumulative g per day",
     "saut": "jump",
     "sauts": "jumps",
@@ -1172,6 +1176,12 @@
     "Ce test a été synchronisé avant que l'app n'envoie les battements. La courbe apparaîtra pour les tests suivants — ou après un « Synchroniser maintenant » depuis les réglages de l'athlète.": "This test was synced before the app started sending the beats. The curve will appear for later tests \u2014 or after a \u201cSync now\u201d from the athlete's settings.",
     "Survole la courbe pour lire une valeur ; glisse pour zoomer.": "Hover the curve to read a value; drag to zoom.",
     "vue entière": "whole view",
+    "Séance entière": "Whole session",
+    "Sélection": "Selection",
+    "moyenne": "average",
+    "minutes:secondes": "minutes:seconds",
+    "pas de mesure": "no reading",
+    "Glisse sur la courbe pour zoomer sur une période : la moyenne et le max affichés sont ceux de la sélection. Double-clic pour revenir à la séance entière.": "Drag across the curve to zoom in on a period: the average and the maximum shown are the selection's. Double-click to come back to the whole session.",
     "Remarques": "Remarks",
     "Test du": "Test of",
     "visible par l'athlète dans son app, au bas de la page de ce test.": "visible to the athlete in their app, at the bottom of this test's page.",
@@ -3337,16 +3347,42 @@
     </svg>`;
   }
 
-  /// La courbe cardiaque de la séance affichée, coloriée par zone.
+  // La fenêtre lue par la courbe cardiaque : des secondes depuis le début de
+  // la séance, et la séance à laquelle elles appartiennent. Changer de séance
+  // ou d'athlète change la clé, donc la courbe repart entière — une fenêtre
+  // « 12:30–18:05 » ne veut rien dire sur la séance d'à côté.
+  let hrCurveZoom = null;   // { key, from, to } en secondes, ou null
+  // La géométrie du dernier tracé, pour que les gestionnaires de pointeur
+  // n'aient pas à la recalculer — et ne puissent pas la contredire. Posée par
+  // `hrCurveHTML`, lue par `wireCurveChart` juste après.
+  let hrCurveGeom = null;
+
+  /// La courbe cardiaque de la séance affichée, coloriée par zone, avec sa
+  /// fenêtre de lecture.
   ///
   /// **Les seuils viennent de la séance, pas de l'athlète.** Ils ont voyagé
   /// avec elle (`hrThresholdLow`/`High`), si bien qu'une séance de janvier
   /// reste coloriée comme elle a été lue en janvier, même si l'athlète a
   /// remonté ses seuils depuis. Sans eux — toute séance d'avant le build 88 —
   /// la courbe se trace en une seule couleur plutôt que de mentir.
-  function hrCurveSVG(a) {
+  ///
+  /// **Un glissement sur la courbe zoome, et la moyenne et le max affichés
+  /// sont ceux de la fenêtre.** Deux heures de séance tiennent sur 518 unités
+  /// de large : un intervalle de trente secondes y fait deux pixels, et la
+  /// moyenne de la séance entière ne dit rien de ce qu'il valait. Le geste est
+  /// celui de la courbe du test HRV, à dessein — voir `wireRateChart`.
+  /// Demandé par Benoît le 2026-12-05.
+  function hrCurveHTML(a) {
     const raw = a.heartRate;
     if (!Array.isArray(raw) || raw.length < 10) return "";
+
+    // Une seconde par échantillon : l'indice dans `raw` *est* le temps écoulé,
+    // ce qui fait de la fenêtre deux indices et non deux conversions.
+    const key = a.id + "|" + (a.lastSessionId || "");
+    const zoom = hrCurveZoom && hrCurveZoom.key === key ? hrCurveZoom : null;
+    const t0 = zoom ? Math.max(0, Math.round(zoom.from)) : 0;
+    const t1 = zoom ? Math.min(raw.length - 1, Math.round(zoom.to)) : raw.length - 1;
+    const win = raw.slice(t0, t1 + 1);
 
     const w = 560, h = 180, padL = 34, padT = 12, padB = 26;
     const plotW = w - padL - 8, plotH = h - padT - padB;
@@ -3357,20 +3393,28 @@
     // tous les quatre pixels réels — et une pointe de vingt secondes y
     // perdait son sommet. Une seconde sans mesure ne tire pas la moyenne vers
     // le bas : elle est simplement absente, et un seau entièrement vide
-    // laisse un trou dans la courbe.
-    const buckets = Math.min(raw.length, 1100);
-    const per = raw.length / buckets;
+    // laisse un trou dans la courbe. Zoomée, la fenêtre a moins de secondes
+    // que de seaux disponibles : chaque seconde devient alors son propre
+    // point, et le lissage disparaît de lui-même.
+    const buckets = Math.min(win.length, 1100);
+    const per = win.length / buckets;
     const pts = [];
     for (let b = 0; b < buckets; b++) {
       let sum = 0, n = 0;
       for (let i = Math.floor(b * per); i < Math.floor((b + 1) * per); i++) {
-        const v = raw[i];
+        const v = win[i];
         if (typeof v === "number" && v > 0) { sum += v; n++; }
       }
       pts.push(n ? sum / n : null);
     }
     const vals = pts.filter(v => v !== null);
-    if (vals.length < 2) return "";
+    // Une fenêtre sans mesure n'est pas une courbe : plutôt qu'un cadre vide,
+    // on ressort du zoom et on retrace la séance entière.
+    if (vals.length < 2) {
+      if (!zoom) return "";
+      hrCurveZoom = null;
+      return hrCurveHTML(a);
+    }
 
     const th = a.hrThresholds;
 
@@ -3380,11 +3424,17 @@
     // bas n'affichait aucun repère, c'est-à-dire précisément la séance où
     // savoir qu'on est resté dessous est l'information. Vu par Benoît le
     // 2026-12-04.
-    const edges = th || [];
+    //
+    // **Zoomée, elle ne couvre que la fenêtre.** Le geste demande du détail :
+    // étirer l'échelle jusqu'à un seuil que la sélection ne touche pas rend
+    // les quinze battements qu'on voulait lire plats. Le pointillé reste
+    // tracé quand il tombe dans le cadre, et disparaît sinon.
+    const edges = (th && !zoom) ? th : [];
     const lo = Math.min(...vals, ...edges), hi = Math.max(...vals, ...edges);
     const bot = Math.floor((lo - 4) / 10) * 10, top = Math.ceil((hi + 4) / 10) * 10;
     const span = (top - bot) || 1;
-    const x = i => padL + (i / (buckets - 1)) * plotW;
+    const xAt = sec => padL + ((sec - t0) / ((t1 - t0) || 1)) * plotW;
+    const x = i => xAt(t0 + (i + 0.5) * per);
     const y = v => padT + plotH - ((v - bot) / span) * plotH;
 
     const zoneOf = v => !th ? 0 : (v < th[0] ? 1 : (v < th[1] ? 2 : 3));
@@ -3444,36 +3494,161 @@
       `<text x="${(w - 10).toFixed(1)}" y="${(y(v) - 3).toFixed(1)}" text-anchor="end" font-size="9" fill="var(--ink-muted)">${Math.round(v)}</text>`
     ).join("");
 
-    // Une graduation toutes les 5, 10 ou 15 minutes selon la durée, pour en
-    // garder quatre à huit quelle que soit la séance.
-    const totalMin = raw.length / 60;
-    const step = totalMin <= 25 ? 5 : (totalMin <= 60 ? 10 : (totalMin <= 120 ? 20 : 30));
+    // Une graduation toutes les deux secondes à la demi-heure selon la
+    // fenêtre, pour en garder quatre à huit : la même échelle sert la séance
+    // entière et un intervalle de vingt secondes. Les graduations tombent sur
+    // des temps ronds de la séance, pas sur les bords de la sélection, pour
+    // qu'une même pointe porte le même repère avant et après le zoom.
+    const spanSec = t1 - t0;
+    const STEPS = [2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600];
+    const step = STEPS.find(s => spanSec / s <= 8) || 3600;
     const ticks = [];
-    for (let m = 0; m <= totalMin; m += step) {
-      const px = x((m * 60 / per));
+    for (let sec = Math.ceil(t0 / step) * step; sec <= t1; sec += step) {
+      const px = xAt(sec);
       if (px > w - 10) break;
       ticks.push(`<line x1="${px.toFixed(1)}" y1="${padT}" x2="${px.toFixed(1)}" y2="${(padT + plotH).toFixed(1)}" stroke="var(--border)" stroke-width="1"/>`);
-      ticks.push(`<text x="${px.toFixed(1)}" y="${h - 8}" text-anchor="middle" font-size="10" fill="var(--ink-muted)">${m}</text>`);
+      ticks.push(`<text x="${px.toFixed(1)}" y="${h - 8}" text-anchor="middle" font-size="10" fill="var(--ink-muted)">${step < 60 ? fmtMinSec(sec) : Math.round(sec / 60)}</text>`);
     }
 
-    // Une cible de survol tous les quinze points : assez pour lire n'importe
-    // quel passage, assez peu pour ne pas poser cinq cents cercles.
-    const dots = [];
-    for (let i = 0; i < buckets; i += Math.max(1, Math.round(buckets / 36))) {
-      if (pts[i] === null) continue;
-      const sec = Math.round((i + 0.5) * per);
-      dots.push(`<circle class="hoverpt" cx="${x(i).toFixed(1)}" cy="${y(pts[i]).toFixed(1)}" r="5" fill="transparent"` +
-                ` data-label="${fmtMinSec(sec)}" data-value="${Math.round(pts[i])} bpm"/>`);
+    // La moyenne et le max de la fenêtre, lus sur les secondes mesurées et
+    // non sur les seaux : un seau est déjà une moyenne, et le maximum de
+    // moyennes n'est pas un maximum — sur une séance entière il rabote la
+    // pointe de cinq à dix battements. Les secondes sans mesure sont absentes
+    // du calcul, jamais comptées pour zéro.
+    let total = 0, count = 0, peak = 0;
+    for (let i = t0; i <= t1; i++) {
+      const v = raw[i];
+      if (typeof v === "number" && v > 0) { total += v; count++; if (v > peak) peak = v; }
     }
+    const windowLabel = zoom
+      ? t("Sélection") + " " + fmtMinSec(t0) + "–" + fmtMinSec(t1)
+      : t("Séance entière");
+    const stats = count
+      ? `${windowLabel} · ${t("moyenne")} ${Math.round(total / count)} bpm · max ${Math.round(peak)} bpm`
+      : windowLabel;
+    const unit = step < 60 ? t("minutes:secondes") : t("minutes");
 
-    return `<svg width="100%" viewBox="0 0 ${w} ${h}" role="img" aria-label="${t("Fréquence cardiaque seconde par seconde")}">
-      ${ticks.join("")}
-      ${guides}
-      ${paths}
-      <text x="4" y="${(padT + 9).toFixed(1)}" font-size="10" fill="var(--ink-muted)">${Math.round(top)}</text>
-      <text x="4" y="${(padT + plotH).toFixed(1)}" font-size="10" fill="var(--ink-muted)">${Math.round(bot)}</text>
-      ${dots.join("")}
-    </svg>`;
+    hrCurveGeom = { key, pts, per, t0, t1, w, padL, plotW, padT, plotH, xAt, y, th, colours: COLOURS };
+
+    return `<div class="hr-chart" data-hr-curve="${esc(key)}">
+      <svg width="100%" viewBox="0 0 ${w} ${h}" role="img" aria-label="${t("Fréquence cardiaque seconde par seconde")}">
+        ${ticks.join("")}
+        ${guides}
+        ${paths}
+        <text x="4" y="${(padT + 9).toFixed(1)}" font-size="10" fill="var(--ink-muted)">${Math.round(top)}</text>
+        <text x="4" y="${(padT + plotH).toFixed(1)}" font-size="10" fill="var(--ink-muted)">${Math.round(bot)}</text>
+        <line class="hr-cursor" x1="0" y1="${padT}" x2="0" y2="${(padT + plotH).toFixed(1)}" stroke="var(--ink-soft)" stroke-width="1" opacity="0"/>
+        <circle class="hr-dot" r="3" fill="var(--accent)" opacity="0"/>
+        <rect class="hr-brush" x="0" y="${padT}" width="0" height="${plotH}" fill="var(--accent-soft)" opacity="0"/>
+        <rect class="hr-hit" x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent"/>
+      </svg>
+      <p class="hr-readout chart-note">${t("Survole la courbe pour lire une valeur ; glisse pour zoomer.")}</p>
+      <p class="chart-note">${unit} · ${stats}${th ? "" : " · " + t("Seuils non reçus : la courbe est tracée d'une seule couleur.")}${zoom ? ` · <button class="link-btn hr-curve-reset">${t("vue entière")}</button>` : ""}</p>
+    </div>`;
+  }
+
+  /// Survole pour lire une seconde, glisse pour zoomer, double-clic pour
+  /// ressortir.
+  ///
+  /// Le pointeur est capté à l'appui pour qu'un glissement qui quitte le cadre
+  /// — la plupart, le cadre faisant 142 unités de haut — finisse là où le doigt
+  /// se lève plutôt que de rester ouvert. Même geste que `wireRateChart` sur la
+  /// courbe du test HRV ; les deux restent séparées parce que l'une lit des
+  /// battements datés et l'autre des secondes indexées.
+  function wireCurveChart(el) {
+    const geom = hrCurveGeom;
+    if (!geom || el.dataset.hrCurve !== geom.key || !geom.pts.length) return;
+
+    const svg = el.querySelector("svg");
+    const cursor = el.querySelector(".hr-cursor");
+    const dot = el.querySelector(".hr-dot");
+    const brush = el.querySelector(".hr-brush");
+    const readout = el.querySelector(".hr-readout");
+    const hit = el.querySelector(".hr-hit");
+    const resting = readout.textContent;
+    let dragFrom = null;
+
+    const clampX = px => Math.max(geom.padL, Math.min(geom.padL + geom.plotW, px));
+    const svgX = clientX => {
+      const box = svg.getBoundingClientRect();
+      return box.width ? (clientX - box.left) / box.width * geom.w : geom.padL;
+    };
+    const secAt = px => geom.t0 + ((px - geom.padL) / geom.plotW) * (geom.t1 - geom.t0);
+    const bucketAt = sec => Math.max(0, Math.min(geom.pts.length - 1,
+      Math.round((sec - geom.t0) / geom.per - 0.5)));
+
+    const clear = () => {
+      cursor.setAttribute("opacity", "0");
+      dot.setAttribute("opacity", "0");
+      readout.textContent = resting;
+    };
+
+    hit.addEventListener("pointermove", e => {
+      const px = clampX(svgX(e.clientX));
+      const sec = secAt(px);
+      const i = bucketAt(sec);
+      const v = geom.pts[i];
+      cursor.setAttribute("x1", px.toFixed(1));
+      cursor.setAttribute("x2", px.toFixed(1));
+      cursor.setAttribute("opacity", "1");
+      if (v === null) {
+        // Un trou dans la courbe est une pause, et le dire vaut mieux que de
+        // montrer la valeur d'à côté comme si elle avait été mesurée.
+        dot.setAttribute("opacity", "0");
+        readout.textContent = `${fmtMinSec(sec)} · ${t("pas de mesure")}`;
+      } else {
+        const z = !geom.th ? 0 : (v < geom.th[0] ? 1 : (v < geom.th[1] ? 2 : 3));
+        dot.setAttribute("cx", geom.xAt(geom.t0 + (i + 0.5) * geom.per).toFixed(1));
+        dot.setAttribute("cy", geom.y(v).toFixed(1));
+        dot.setAttribute("fill", geom.colours[z]);
+        dot.setAttribute("opacity", "1");
+        readout.textContent = `${fmtMinSec(sec)} · ${Math.round(v)} bpm${z ? " · I" + z : ""}`;
+      }
+      if (dragFrom !== null) {
+        brush.setAttribute("x", Math.min(dragFrom, px).toFixed(1));
+        brush.setAttribute("width", Math.abs(px - dragFrom).toFixed(1));
+        brush.setAttribute("opacity", "1");
+      }
+    });
+
+    hit.addEventListener("pointerleave", () => { if (dragFrom === null) clear(); });
+
+    hit.addEventListener("pointerdown", e => {
+      dragFrom = clampX(svgX(e.clientX));
+      hit.setPointerCapture(e.pointerId);
+    });
+
+    const endDrag = e => {
+      if (dragFrom === null) return;
+      const to = clampX(svgX(e.clientX));
+      const from = dragFrom;
+      dragFrom = null;
+      brush.setAttribute("opacity", "0");
+      brush.setAttribute("width", "0");
+      // Un clic est un glissement de rien, et le seuil se mesure **en
+      // largeur, pas en secondes** : sur une séance de deux heures, trois
+      // pixels de tremblement valent trente secondes et ouvraient une fenêtre
+      // que personne n'avait demandée. Six unités de `viewBox` — un peu plus
+      // d'un centième du cadre — séparent le geste du frémissement, et le
+      // plancher de dix secondes garde une fenêtre lisible sur une séance
+      // courte.
+      const a = secAt(Math.min(from, to)), b = secAt(Math.max(from, to));
+      if (Math.abs(to - from) < 6 || b - a < 10) return;
+      hrCurveZoom = { key: geom.key, from: a, to: b };
+      renderDetail(openDetailId, openDetailSession);
+    };
+    hit.addEventListener("pointerup", endDrag);
+    hit.addEventListener("pointercancel", () => {
+      dragFrom = null;
+      brush.setAttribute("opacity", "0");
+      brush.setAttribute("width", "0");
+    });
+
+    el.addEventListener("dblclick", () => {
+      if (!hrCurveZoom) return;
+      hrCurveZoom = null;
+      renderDetail(openDetailId, openDetailSession);
+    });
   }
 
   /// Today's reading in one line: resting rate, rMSSD, and the wellness score
@@ -4863,7 +5038,7 @@
     const xLabels = a.history.map((p,i) => `<text class="ts" x="${pts[i][0].toFixed(1)}" y="${h-6}" text-anchor="middle" fill="var(--ink-muted)" font-size="10">${p.d}</text>`).join("");
     const gridLine = `<line x1="${padL}" y1="${padT+plotH}" x2="${w-8}" y2="${padT+plotH}" stroke="var(--border)" stroke-width="1"/>`;
 
-    const hrCurve = hrCurveSVG(a);
+    const hrCurve = hrCurveHTML(a);
     // Le radar compare aux pairs, que les règles ferment à l'athlète : en
     // mode athlète il n'est ni dessiné ni calculé.
     const radar = athleteMode ? { svg: "", peerCount: 0 } : radarSVG(a);
@@ -4907,11 +5082,8 @@
           ${excludedHTML(a)}
         </div>
         <div class="detail-section" style="grid-column:1/-1">
-          <h3>${t("Fréquence cardiaque — séance")}<button class="help" aria-label="${t("Explication")}">?<span>${t("La fréquence cardiaque, seconde par seconde, coloriée par zone quand les seuils de la séance ont voyagé avec elle. Les creux sont les pauses et la marche : elles comptent dans la durée de la séance, pas dans les temps en zones.")}</span></button></h3>
-          ${hrCurve ? `
-          <div class="chart-wrap">${hrCurve}<div class="tooltip"></div></div>
-          <p class="chart-note">${t("minutes")}${a.hrThresholds ? "" : " · " + t("Seuils non reçus : la courbe est tracée d'une seule couleur.")}</p>`
-          : `<p class="empty-note">${t("Séance synchronisée avant le build 88 : la courbe cardiaque n'avait pas encore voyagé. Elle apparaîtra sur les séances suivantes.")}</p>`}
+          <h3>${t("Fréquence cardiaque — séance")}<button class="help" aria-label="${t("Explication")}">?<span>${t("La fréquence cardiaque, seconde par seconde, coloriée par zone quand les seuils de la séance ont voyagé avec elle. Les creux sont les pauses et la marche : elles comptent dans la durée de la séance, pas dans les temps en zones.")} ${t("Glisse sur la courbe pour zoomer sur une période : la moyenne et le max affichés sont ceux de la sélection. Double-clic pour revenir à la séance entière.")}</span></button></h3>
+          ${hrCurve || `<p class="empty-note">${t("Séance synchronisée avant le build 88 : la courbe cardiaque n'avait pas encore voyagé. Elle apparaîtra sur les séances suivantes.")}</p>`}
         </div>
         ${!a.strokeSignal ? "" : `
         <div class="detail-section" style="grid-column:1/-1">
@@ -5189,6 +5361,13 @@
       chip.addEventListener("keydown", e => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
       });
+    });
+
+    detail.querySelectorAll("[data-hr-curve]").forEach(wireCurveChart);
+
+    detail.querySelector(".hr-curve-reset")?.addEventListener("click", () => {
+      hrCurveZoom = null;
+      renderDetail(id, sessionId);
     });
 
     detail.querySelectorAll(".hoverpt").forEach(pt => {
