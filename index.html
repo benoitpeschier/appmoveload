@@ -5179,19 +5179,31 @@
     const fenetre = loadTrendWindow(points);
     const jours = points.slice(fenetre.i0, fenetre.i1 + 1);
 
+    // **Les g ne sont pas des minutes.** Le graphique des impacts de rampe
+    // avait hérité de la colonne du temps au-dessus de la référence : le
+    // fichier sortait des g divisés par soixante sous l'en-tête
+    // `above_45s_min`, et portait « au-dessus-reference » dans son nom. Il a
+    // maintenant ses colonnes — la somme des pointes de la journée, et le
+    // nombre de sauts qui la compose, parce que 8 g en une réception et 8 g
+    // en trois ne sont pas la même journée.
+    const estG = kind === "g";
     const columns = kind === "hr" ? ["hr_i1_min", "hr_i2_min", "hr_i3_min"]
       : kind === "mech" ? ["mech_z1_min", "mech_z2_min", "mech_z3_min"]
-        : ["above_45s_min"];
+        : estG ? ["ramp_g_sum"]
+          : ["above_45s_min"];
     const hidden = loadTrendHidden[kind];
     const shown = columns.map((name, j) => ({ name, j })).filter(c => !hidden.has(c.j));
     if (!shown.length) return;
 
-    const rows = [["date", "athlete", "sessions", ...shown.map(c => c.name)]];
+    const rows = [["date", "athlete", "sessions", ...(estG ? ["ramp_jumps"] : []),
+      ...shown.map(c => c.name)]];
     jours.forEach(p => rows.push([
-      p.iso, a.name, p.count, ...shown.map(c => csvMinutes(p[kind][c.j]))
+      p.iso, a.name, p.count, ...(estG ? [p.jumps] : []),
+      ...shown.map(c => estG ? p[kind][c.j].toFixed(2) : csvMinutes(p[kind][c.j]))
     ]));
 
-    const what = kind === "hr" ? "cardio" : kind === "mech" ? "mecanique" : "au-dessus-reference";
+    const what = kind === "hr" ? "cardio" : kind === "mech" ? "mecanique"
+      : estG ? "impacts-rampe" : "au-dessus-reference";
     csvDownload(
       `moveload-${what}-${csvSlug(a.name)}-${jours[0].iso}-${jours[jours.length - 1].iso}.csv`,
       rows);
