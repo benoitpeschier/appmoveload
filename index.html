@@ -1013,6 +1013,7 @@
     "Comparaison en pourcentage du meilleur de la catégorie, échelle 50 à 100%": "Comparison as a percentage of the best in the category, scale 50 to 100%",
     "Connecté en direct": "Connected live",
     "Connexion…": "Connecting…",
+    "La base de données ne répond pas, alors que la connexion au compte a réussi : un bloqueur de contenu, un VPN ou un réseau d'entreprise bloque sans doute l'accès aux données. Essayez un autre réseau, ou une fenêtre privée sans extension.": "The database is not answering, although signing in worked: a content blocker, a VPN or a corporate network is most likely blocking access to the data. Try another network, or a private window with no extensions.",
     "Courbe d'accélération de la dernière séance comparée au record personnel, sur les six fenêtres de temps": "Acceleration curve of the last session against the personal record, over the six time windows",
     "Courbe — dernière séance vs record": "Curve — last session vs record",
     "Dernière synchro : —": "Last sync: —",
@@ -1277,11 +1278,37 @@
 
   const lastSyncEl = document.getElementById("lastSync");
 
+  /// La ligne d'état, et le garde-fou contre le silence.
+  ///
+  /// **Une page muette se lit comme un refus.** Le 2026-12-05, un athlète
+  /// voyait « Connexion… » indéfiniment : son compte était le bon, son
+  /// identification avait réussi, et c'est une lecture Firestore qui n'est
+  /// jamais revenue — l'identification passe par une requête ordinaire, la
+  /// base par un canal long que bloquent certains bloqueurs de contenu, VPN et
+  /// réseaux d'entreprise. Aucune erreur n'arrive dans ce cas : rien ne
+  /// revient, donc aucun `catch` ne se déclenche, et la page attendait pour
+  /// toujours en laissant croire que le compte n'avait pas accès.
+  ///
+  /// Le garde est armé à l'entrée de l'aiguillage et désarmé par la première
+  /// chose que la page a à dire, quelle qu'elle soit.
+  let statusWatchdog = null;
+  function setStatus(text) {
+    if (statusWatchdog) { clearTimeout(statusWatchdog); statusWatchdog = null; }
+    lastSyncEl.textContent = text;
+  }
+  function armStatusWatchdog() {
+    if (statusWatchdog) clearTimeout(statusWatchdog);
+    statusWatchdog = setTimeout(() => {
+      statusWatchdog = null;
+      lastSyncEl.textContent = t("La base de données ne répond pas, alors que la connexion au compte a réussi : un bloqueur de contenu, un VPN ou un réseau d'entreprise bloque sans doute l'accès aux données. Essayez un autre réseau, ou une fenêtre privée sans extension.");
+    }, 12000);
+  }
+
   // A listener without an error callback reports a refused read as an empty
   // collection, which is indistinguishable from an athlete who has simply not
   // synced yet — the failure mode that hid the missing hrv and config rules.
   function listenerFailed(what, err) {
-    lastSyncEl.textContent = t("Erreur de synchro : ") + what + " — " + err.message;
+    setStatus(t("Erreur de synchro : ") + what + " — " + err.message);
   }
 
   // --- Which team this page shows -------------------------------------------
@@ -2719,7 +2746,7 @@
       }
     } catch (e) { listenerFailed(t("Fiche athlète"), e); }
     listenToAthlete(db, a);
-    lastSyncEl.textContent = t("Connecté en direct");
+    setStatus(t("Connecté en direct"));
     // Un premier rendu sans attendre un instantané : un athlète qui n'a
     // encore rien synchronisé doit lire « en attente de la première séance »
     // plutôt qu'une page blanche.
@@ -2759,9 +2786,9 @@
         }
       });
       onDataChanged();
-      lastSyncEl.textContent = t("Connecté en direct");
+      setStatus(t("Connecté en direct"));
     }, err => {
-      lastSyncEl.textContent = t("Erreur de synchro : ") + err.message;
+      setStatus(t("Erreur de synchro : ") + err.message);
     });
   }
 
@@ -2987,7 +3014,7 @@
     connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
     connectFirestoreEmulator(db, "127.0.0.1", 8080);
   }
-  lastSyncEl.textContent = t("Connexion…");
+  setStatus(t("Connexion…"));
 
   let started = false;
   onAuthStateChanged(auth, async user => {
@@ -3007,12 +3034,14 @@
     if (!user || user.isAnonymous) {
       // Since phase 03 a session without a seat reads nothing, so there is no
       // anonymous fallback any more: an empty page would only look broken.
-      lastSyncEl.textContent = t("Connectez-vous pour continuer.");
+      setStatus(t("Connectez-vous pour continuer."));
       showAccount();
       return;
     }
 
     started = true;
+    // À partir d'ici la page attend le serveur — voir `armStatusWatchdog`.
+    armStatusWatchdog();
     const seats = await mySeats(db, user);
     const coached = seats.filter(canInvite);
     currentSeat = coached.find(s => s.teamId === teamCode) || null;
@@ -3025,9 +3054,9 @@
       // manquait que la page.
       const mine = await myAthleteId(db, user);
       if (mine) { await startAthleteMode(db, mine); return; }
-      lastSyncEl.textContent = seats.length
+      setStatus(seats.length
         ? t("Ce compte a une place d'athlète, mais aucune séance ne lui est encore rattachée : ouvrez l'app et synchronisez une fois.")
-        : t("Aucune équipe : créez la vôtre avec « Créer une équipe », ou ouvrez le lien d'invitation qu'on vous a envoyé — l'ouvrir vous donne votre place, avec le compte où vous êtes connecté.");
+        : t("Aucune équipe : créez la vôtre avec « Créer une équipe », ou ouvrez le lien d'invitation qu'on vous a envoyé — l'ouvrir vous donne votre place, avec le compte où vous êtes connecté."));
       return;
     }
     renderTeamPicker(db, seats);
