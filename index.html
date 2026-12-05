@@ -468,6 +468,15 @@
   .cal-day.focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
   .load-trend-day { cursor: pointer; }
   .load-trend-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* Un glissement horizontal sélectionne une période ; `pan-y` laisse le
+     doigt faire défiler la page verticalement, ce qu'un `touch-action:none`
+     sur un graphique pleine largeur lui interdirait. */
+  .load-trend-svg { cursor: crosshair; touch-action: pan-y; }
+  .chart-wrap.brushing { -webkit-user-select:none; user-select:none; }
+  /* Pendant le glissement, les colonnes ne prennent plus le pointeur : le
+     clic de fin ne vise alors plus une journée et ne part plus ouvrir le
+     calendrier au lieu de zoomer. */
+  .chart-wrap.brushing .load-trend-day { pointer-events: none; }
   .day-num { font-size: 11px; color: var(--ink-muted); }
   .day-chips { display: flex; flex-wrap: wrap; gap: 3px; }
   /* Carré arrondi plutôt que rond, comme les pastilles de l'app, et une
@@ -1184,6 +1193,12 @@
     "moyenne": "average",
     "minutes:secondes": "minutes:seconds",
     "pas de mesure": "no reading",
+    "%n jours": "%n days",
+    "%n jour": "%n day",
+    "moyenne %v par jour, repos compris": "average %v a day, rest days included",
+    "max %v le %d": "max %v on %d",
+    "glisse pour zoomer": "drag to zoom",
+    "Glisse sur le graphique pour n'en lire qu'une période : la moyenne et le max suivent la sélection, et les quatre graphiques la partagent.": "Drag across the chart to read a single period: the average and the maximum follow the selection, and the four charts share it.",
     "Glisse sur la courbe pour zoomer sur une période : la moyenne et le max affichés sont ceux de la sélection. Double-clic pour revenir à la séance entière.": "Drag across the curve to zoom in on a period: the average and the maximum shown are the selection's. Double-click to come back to the whole session.",
     "Remarques": "Remarks",
     "Test du": "Test of",
@@ -4669,6 +4684,41 @@
   // Les graphiques dont la tendance est masquée. Même geste que les zones.
   const loadTrendNoCurve = new Set();
 
+  // La fenêtre lue par les graphiques de charge : **deux dates**, et non deux
+  // indices. Les quatre graphiques — cardio, mécanique, au-dessus de la
+  // référence, impacts de rampe — partagent un axe et un sélecteur de
+  // période ; ils partagent donc aussi la fenêtre, sans quoi deux colonnes du
+  // même jour ne seraient plus l'une sous l'autre. Des dates, parce que sur
+  // « Tout » l'axe commence à la première séance de l'athlète : un indice n'y
+  // désigne pas le même jour d'un athlète à l'autre.
+  let loadTrendZoom = null;   // { from: "2026-10-01", to: "2026-10-20" } ou null
+  // La géométrie du dernier tracé, par graphique, lue par `wireLoadTrendChart`.
+  const loadTrendGeom = new Map();
+  // Un glissement vient de zoomer : le clic qui le termine ne doit pas partir
+  // ouvrir le calendrier. Remis à faux au `pointerdown` suivant, donc jamais
+  // en travers d'un vrai clic.
+  let loadTrendJustBrushed = false;
+
+  /// La fenêtre de lecture ramenée à deux indices de la série courante.
+  ///
+  /// Une fenêtre qui ne recouvre pas la série — sur « Tout », l'athlète d'à
+  /// côté n'a rien enregistré à ces dates-là — n'est pas effacée pour autant :
+  /// ce graphique-là se dessine entier, et la fenêtre reste disponible pour
+  /// l'athlète d'où elle vient.
+  function loadTrendWindow(points) {
+    const whole = { i0: 0, i1: points.length - 1, zoomed: false };
+    if (!loadTrendZoom) return whole;
+    const i0 = points.findIndex(p => p.iso >= loadTrendZoom.from);
+    let i1 = -1;
+    for (let i = points.length - 1; i >= 0; i--) {
+      if (points[i].iso <= loadTrendZoom.to) { i1 = i; break; }
+    }
+    // Deux colonnes au moins : une seule n'est pas une période, et une
+    // colonne large de tout le cadre ne se lit plus.
+    if (i0 < 0 || i1 < i0 + 1) return whole;
+    return { i0, i1, zoomed: true };
+  }
+
   /// La courbe de tendance : moyenne glissante pondérée par un noyau gaussien,
   /// avec une bande d'un écart-type pondéré de part et d'autre.
   ///
@@ -4684,12 +4734,20 @@
   /// approche la moyenne glissante de sept jours dont on a l'habitude en
   /// charge d'entraînement, puis un douzième de la fenêtre au-delà — sur
   /// « Tout », une largeur fixe de quelques jours ne lisserait plus rien.
-  function trendOf(values, yMax) {
+  ///
+  /// **Zoomer ne la recalcule pas.** Elle est calculée sur toute la série et
+  /// seulement échantillonnée sur la fenêtre (`from`..`to`) : un lissage refait
+  /// sur dix jours n'aurait plus la même largeur de bande, ni les voisins qui
+  /// tiennent ses bords, et la courbe changerait de forme au seul fait qu'on
+  /// s'approche. Ce que la fenêtre change, c'est la moyenne et le max
+  /// affichés — eux sont une question posée sur la sélection.
+  function trendOf(values, yMax, from, to) {
     const n = values.length;
     if (n < 4) return [];
+    const a = from == null ? 0 : from, b = to == null ? n - 1 : to;
     const bandwidth = Math.max(3.5, n / 12), out = [];
     for (let k = 0; k <= 90; k++) {
-      const x = (n - 1) * k / 90;
+      const x = a + (b - a) * k / 90;
       let sw = 0, sy = 0, sy2 = 0;
       for (let i = 0; i < n; i++) {
         const w = Math.exp(-0.5 * ((i - x) / bandwidth) ** 2);
@@ -4758,19 +4816,25 @@
     const hidden = loadTrendHidden[key];
     const shown = zones.filter(j => !hidden.has(j));
 
-    const n = points.length;
+    // Les indices restent ceux de la série ; seules les colonnes de la
+    // fenêtre sont dessinées. La tendance, elle, continue de se calculer sur
+    // tout — voir `trendOf`.
+    const { i0, i1, zoomed } = loadTrendWindow(points);
+    const cols = i1 - i0 + 1;
+    const dansFenetre = i => i >= i0 && i <= i1;
+    const clipId = "load-clip-" + kind;
     // Un jour est une colonne, pas un point d'une courbe : relier deux jours
     // par une droite inventait une montée et une descente là où il n'y avait
     // qu'une séance. Les colonnes sont séparées par un jour de blanc — ça
     // ressemble à un histogramme, et c'en est un : chaque jour est un objet
     // distinct, pas un échantillon d'un signal continu.
-    const bw = plotW / n;
+    const bw = plotW / cols;
     // L'écart suit la largeur de bande et se plafonne : sur « Tout », une
     // bande peut faire deux unités, et un écart fixe mangerait la colonne.
     const gap = Math.min(bw * 0.3, 7);
     const colW = Math.max(bw - gap, 0.8);
-    const xa = i => padL + i * bw + gap / 2;
-    const xm = i => padL + i * bw + bw / 2;
+    const xa = i => padL + (i - i0) * bw + gap / 2;
+    const xm = i => padL + (i - i0) * bw + bw / 2;
 
     // Masquer une zone la retire de l'empilement et redescend les autres :
     // c'est ce qui rend le geste utile plutôt que décoratif.
@@ -4778,7 +4842,11 @@
       let acc = 0;
       return zones.map(j => { if (!hidden.has(j)) acc += p[key][j] * echelle; return acc; });
     });
-    const maxV = Math.max(1, ...cum.map(c => c[topZone]));
+    // L'échelle sert la fenêtre : zoomée, elle ne garde plus de place pour
+    // des jours qu'on ne regarde pas. Le maximum de la série entière reste
+    // calculé à côté — c'est lui qui plafonne la tendance, qui n'a pas changé.
+    const maxV = Math.max(1, ...cum.slice(i0, i1 + 1).map(c => c[topZone]));
+    const fullMax = Math.max(1, ...cum.map(c => c[topZone]));
     const yFor = v => padT + plotH - (v / maxV) * plotH;
     const floorFor = (i, j) => {
       const below = shown.filter(k => k < j);
@@ -4788,6 +4856,7 @@
     // Un rectangle par zone et par jour. Pas de hauteur minimale : une journée
     // presque vide doit paraître presque vide, l'infobulle donne le chiffre.
     const bands = shown.map(j => points.map((p, i) => {
+      if (!dansFenetre(i)) return "";
       const top = yFor(cum[i][j]), bottom = yFor(floorFor(i, j));
       const hgt = bottom - top;
       if (!(hgt > 0.05)) return "";
@@ -4806,10 +4875,10 @@
     // bandes qui se recouvrent brouillent le peu que chacune apporte.
     let trendSVG = "";
     if (!loadTrendNoCurve.has(key) && shown.length) {
-      const xg = x => padL + (x + 0.5) * bw;
+      const xg = x => padL + (x - i0 + 0.5) * bw;
       const seule = shown.length === 1;
       trendSVG = shown.map(j => {
-        const grille = trendOf(points.map(p => p[key][j] * echelle), maxV);
+        const grille = trendOf(points.map(p => p[key][j] * echelle), fullMax, i0, i1);
         const segments = [[]];
         grille.forEach(q => q ? segments[segments.length - 1].push(q)
                               : segments[segments.length - 1].length && segments.push([]));
@@ -4826,6 +4895,11 @@
         }).join("");
       }).join("");
     }
+    // Rognée plutôt que redressée : calculée sur toute la série, la tendance
+    // peut passer au-dessus du maximum de la sélection au bord d'une fenêtre,
+    // et une courbe tassée sous le plafond mentirait là où un trait coupé se
+    // lit pour ce qu'il est.
+    if (trendSVG) trendSVG = `<g clip-path="url(#${clipId})">${trendSVG}</g>`;
     const totalLine = "";
 
     // La cible est la colonne elle-même : on survole et on clique la barre
@@ -4833,7 +4907,7 @@
     // une journée presque vide atteignable — c'est une zone sensible, pas une
     // valeur dessinée, donc la hauteur affichée ne ment pas pour autant.
     const dots = points.map((p, i) => {
-      if (!p.count || !shown.length) return "";
+      if (!dansFenetre(i) || !p.count || !shown.length) return "";
       const z = p[key];
       if (!shown.reduce((acc, j) => acc + z[j], 0)) return "";
       const parts = estG
@@ -4855,9 +4929,9 @@
         + `<text x="${padL - 6}" y="${y.toFixed(1)}" text-anchor="end" dominant-baseline="middle" font-size="9" fill="var(--ink-muted)">${Math.round(maxV * fr)}</text>`;
     }).join("");
 
-    const step = Math.max(1, Math.round((n - 1) / 6));
+    const step = Math.max(1, Math.round((cols - 1) / 6));
     const xLabels = points.map((p, i) =>
-      (i % step === 0 || i === n - 1)
+      (dansFenetre(i) && ((i - i0) % step === 0 || i === i1))
         ? `<text x="${xm(i).toFixed(1)}" y="${h - 7}" text-anchor="middle" font-size="9" fill="var(--ink-muted)">${shortDate(p.iso)}</text>`
         : "").join("");
 
@@ -4866,9 +4940,49 @@
       : kind === "above"
         ? t("Évolution du temps passé au-dessus de la référence, jour par jour")
         : t("Évolution du temps passé dans chaque zone, jour par jour");
-    return `<svg width="100%" viewBox="0 0 ${w} ${h}" role="img" aria-label="${aria}" style="height:auto">
-      ${yTicks}${bands}${trendSVG}${totalLine}${xLabels}${dots}
+    // La moyenne et le max de la fenêtre, sur le total des zones affichées.
+    // **Les jours de repos comptent pour zéro, pas pour rien** : c'est la
+    // lecture de la courbe de tendance — des minutes par jour de calendrier,
+    // et non par séance. Masquer une zone change donc les deux chiffres,
+    // comme elle change déjà l'empilement et l'échelle.
+    let somme = 0, pointe = 0, pointeJour = null;
+    for (let i = i0; i <= i1; i++) {
+      const dose = shown.reduce((acc, j) => acc + points[i][key][j], 0);
+      somme += dose;
+      if (dose > pointe) { pointe = dose; pointeJour = points[i].iso; }
+    }
+    // Trois heures de pagaie se lisent « 3 h 05 » et non « 185:00 » : c'est
+    // déjà le choix du panneau du calendrier, qui additionne des journées. En
+    // dessous de la minute, les secondes : le temps passé au-dessus de la
+    // référence 45 s se compte souvent en dizaines de secondes par jour, et
+    // « 0 min » n'est pas une mesure.
+    const fmtDose = v => estG ? v.toFixed(1) + " g"
+      : v < 60 ? Math.round(v) + " s" : fmtLoad(v);
+    const bits = [];
+    if (zoomed) bits.push(t("Sélection") + " " + shortDate(points[i0].iso) + "–" + shortDate(points[i1].iso));
+    bits.push(t(cols > 1 ? "%n jours" : "%n jour").replace("%n", cols));
+    if (shown.length) {
+      bits.push(t("moyenne %v par jour, repos compris").replace("%v", fmtDose(somme / cols)));
+      if (pointeJour) bits.push(t("max %v le %d").replace("%v", fmtDose(pointe)).replace("%d", shortDate(pointeJour)));
+    }
+    // Le bouton prend la place de l'invitation : une fois le geste trouvé, il
+    // n'y a plus à l'annoncer, il y a à en sortir.
+    bits.push(zoomed
+      ? `<button class="link-btn load-trend-reset">${t("vue entière")}</button>`
+      : t("glisse pour zoomer"));
+
+    loadTrendGeom.set(kind, { kind, w, padL, plotW, bw, i0, i1, isos: points.map(p => p.iso) });
+
+    // Le voile de sélection est posé **sous** les colonnes sensibles, qui sont
+    // transparentes : elles gardent le survol et le clic, et le voile se voit
+    // quand même.
+    const svg = `<svg class="load-trend-svg" width="100%" viewBox="0 0 ${w} ${h}" role="img" aria-label="${aria}" style="height:auto">
+      <defs><clipPath id="${clipId}"><rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}"/></clipPath></defs>
+      ${yTicks}${bands}${trendSVG}${totalLine}
+      <rect class="load-brush" x="0" y="${padT}" width="0" height="${plotH}" fill="var(--accent-soft)" opacity="0"/>
+      ${xLabels}${dots}
     </svg>`;
+    return { svg, stats: bits.join(" · "), zoomed };
   }
 
   function loadTrendCard(a, kind) {
@@ -4925,6 +5039,7 @@
     const csvBtn = hasData && !allHidden
       ? `<button class="csv-btn" data-csv-trend="${kind}" title="${t("Télécharger en CSV")}" aria-label="${t("Télécharger en CSV")} — ${title}">CSV</button>`
       : "";
+    const chart = hasData ? loadTrendSVG(points, kind) : null;
 
     return `<div class="detail-section" style="grid-column:1/-1">
       <div class="load-trend-head">
@@ -4932,12 +5047,13 @@
         <span class="head-tools">${csvBtn}${seg}</span>
       </div>
       ${hasData
-        ? `<div class="chart-wrap">${loadTrendSVG(points, kind)}<div class="tooltip"></div></div>
+        ? `<div class="chart-wrap" data-load-trend="${kind}">${chart.svg}<div class="tooltip"></div></div>
            ${legend ? `<div class="legend load-trend-legend">${legend}</div>` : ""}
-           ${allHidden ? `<p class="chart-note">${t("Toutes les zones sont masquées — reclique une pastille pour la réafficher.")}</p>` : ""}`
+           ${allHidden ? `<p class="chart-note">${t("Toutes les zones sont masquées — reclique une pastille pour la réafficher.")}</p>` : ""}
+           <p class="chart-note load-trend-stats">${chart.stats}</p>`
         : `<p class="empty-note">${emptyNote}</p>`}
       ${kind === "hr" && hasData
-        ? `<p class="chart-note">${t("Une colonne par jour : sa hauteur est le volume de la journée, empilé par zone. Plusieurs séances dans la même journée sont additionnées ; un jour sans séance n'a pas de colonne. Clique une colonne pour ouvrir la journée de cet athlète dans le calendrier, ou une pastille pour masquer une zone.")}</p>`
+        ? `<p class="chart-note">${t("Une colonne par jour : sa hauteur est le volume de la journée, empilé par zone. Plusieurs séances dans la même journée sont additionnées ; un jour sans séance n'a pas de colonne. Clique une colonne pour ouvrir la journée de cet athlète dans le calendrier, ou une pastille pour masquer une zone.")} ${t("Glisse sur le graphique pour n'en lire qu'une période : la moyenne et le max suivent la sélection, et les quatre graphiques la partagent.")}</p>`
         : ""}
       ${hasData && !loadTrendNoCurve.has(key)
         ? `<p class="chart-note">${t("Une courbe par zone, lissée sur les minutes par jour de calendrier, repos compris : elle descend quand les séances s'espacent, et ne dit donc pas la charge d'une séance. Les courbes se lisent contre l'axe et non contre l'empilement — celle d'une zone du milieu passe à la hauteur de ses minutes, pas au sommet de son segment. Masquer une zone retire sa courbe et laisse les autres intactes.")}</p>`
@@ -4949,6 +5065,100 @@
         ? `<p class="chart-note">${t("Le temps passé plus fort que la référence 45 s, jour par jour. Compté seconde par seconde sur le signal brut, là où les zones lissent sur quinze secondes : un effort court y est visible et ne l'est pas ailleurs. Une séance PPG n'en produit pas.")}</p>`
         : ""}
     </div>`;
+  }
+
+  /// Glisse sur un graphique de charge pour n'en lire qu'une période.
+  ///
+  /// Le geste est celui de la courbe cardiaque et de celle du test HRV, à une
+  /// différence : ici l'atome est la **journée**, pas la seconde. La sélection
+  /// se cale donc sur des colonnes entières — une demi-journée ne veut rien
+  /// dire — et il en faut deux pour qu'elle soit une période plutôt qu'un
+  /// clic.
+  ///
+  /// **On n'en sort pas par un double-clic** comme sur la courbe cardiaque :
+  /// ici un clic sur une colonne ouvre la journée dans le calendrier, et un
+  /// double-clic l'ouvrirait avant d'avoir dézoomé. La sortie est le bouton
+  /// « vue entière », et aussi le sélecteur de période, qui repart du cadre
+  /// entier.
+  ///
+  /// Pendant le glissement les colonnes ne prennent plus le pointeur, et le
+  /// clic qui termine un zoom est avalé : sans ces deux garde-fous, finir son
+  /// glissement sur une colonne partait ouvrir le calendrier au lieu de
+  /// zoomer. Demandé par Benoît le 2026-12-05.
+  function wireLoadTrendChart(el) {
+    const geom = loadTrendGeom.get(el.dataset.loadTrend);
+    if (!geom || geom.i1 <= geom.i0) return;
+    const svg = el.querySelector("svg");
+    const brush = el.querySelector(".load-brush");
+    if (!svg || !brush) return;
+    let drag = null;
+
+    const svgX = clientX => {
+      const box = svg.getBoundingClientRect();
+      return box.width ? (clientX - box.left) / box.width * geom.w : geom.padL;
+    };
+    const clampX = px => Math.max(geom.padL, Math.min(geom.padL + geom.plotW - 0.01, px));
+    const dayAt = px => Math.max(geom.i0, Math.min(geom.i1,
+      geom.i0 + Math.floor((clampX(px) - geom.padL) / geom.bw)));
+
+    const paint = (d1, d2) => {
+      const a = Math.min(d1, d2), b = Math.max(d1, d2);
+      brush.setAttribute("x", (geom.padL + (a - geom.i0) * geom.bw).toFixed(1));
+      brush.setAttribute("width", ((b - a + 1) * geom.bw).toFixed(1));
+      brush.setAttribute("opacity", "1");
+    };
+    const clear = () => {
+      brush.setAttribute("opacity", "0");
+      brush.setAttribute("width", "0");
+      el.classList.remove("brushing");
+    };
+
+    svg.addEventListener("pointerdown", e => {
+      if (e.button) return;
+      loadTrendJustBrushed = false;
+      const px = svgX(e.clientX);
+      drag = { px, day: dayAt(px), day2: null, armed: false };
+    });
+
+    svg.addEventListener("pointermove", e => {
+      if (!drag) return;
+      // Le bouton relâché hors du cadre laisserait sinon un glissement
+      // fantôme, qui reprendrait au simple passage de la souris.
+      if (!e.buttons) { drag = null; clear(); return; }
+      const px = svgX(e.clientX);
+      // Six unités de `viewBox` séparent le glissement du frémissement, comme
+      // sur la courbe cardiaque. Une fois le geste reconnu il le reste, pour
+      // qu'un retour en arrière du doigt rende la colonne de départ et non
+      // l'immobilité.
+      if (!drag.armed && Math.abs(px - drag.px) < 6) return;
+      if (!drag.armed) {
+        drag.armed = true;
+        // **Le pointeur n'est capté qu'une fois le geste reconnu.** Capté dès
+        // l'appui, il emportait aussi le clic : les événements de souris
+        // suivent la cible du pointeur, si bien que le clic d'une colonne
+        // arrivait sur le cadre et n'ouvrait plus la journée dans le
+        // calendrier. Vu au banc le 2026-12-05.
+        try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+        el.classList.add("brushing");
+      }
+      drag.day2 = dayAt(px);
+      paint(drag.day, drag.day2);
+    });
+
+    const endDrag = () => {
+      const d = drag;
+      drag = null;
+      clear();
+      if (!d || !d.armed || d.day2 === null || d.day2 === d.day) return;
+      loadTrendJustBrushed = true;
+      loadTrendZoom = {
+        from: geom.isos[Math.min(d.day, d.day2)],
+        to: geom.isos[Math.max(d.day, d.day2)]
+      };
+      renderDetail(openDetailId, openDetailSession);
+    };
+    svg.addEventListener("pointerup", endDrag);
+    svg.addEventListener("pointercancel", () => { drag = null; clear(); });
   }
 
   /// Une ligne par jour, comme une colonne du graphique est un jour — zéros
@@ -4963,6 +5173,11 @@
     const a = athletes.find(x => x.id === athleteId);
     const points = a ? loadTrendSeries(a, loadTrendDays) : null;
     if (!points || !points.length) return;
+    // Le fichier suit la fenêtre comme il suit les zones masquées : on
+    // télécharge précisément pour citer ce qu'on regarde, et les jours sortis
+    // du cadre ne sont plus regardés.
+    const fenetre = loadTrendWindow(points);
+    const jours = points.slice(fenetre.i0, fenetre.i1 + 1);
 
     const columns = kind === "hr" ? ["hr_i1_min", "hr_i2_min", "hr_i3_min"]
       : kind === "mech" ? ["mech_z1_min", "mech_z2_min", "mech_z3_min"]
@@ -4972,13 +5187,13 @@
     if (!shown.length) return;
 
     const rows = [["date", "athlete", "sessions", ...shown.map(c => c.name)]];
-    points.forEach(p => rows.push([
+    jours.forEach(p => rows.push([
       p.iso, a.name, p.count, ...shown.map(c => csvMinutes(p[kind][c.j]))
     ]));
 
     const what = kind === "hr" ? "cardio" : kind === "mech" ? "mecanique" : "au-dessus-reference";
     csvDownload(
-      `moveload-${what}-${csvSlug(a.name)}-${points[0].iso}-${points[points.length - 1].iso}.csv`,
+      `moveload-${what}-${csvSlug(a.name)}-${jours[0].iso}-${jours[jours.length - 1].iso}.csv`,
       rows);
   }
 
@@ -5344,6 +5559,10 @@
     detail.querySelectorAll("#loadTrendSeg button").forEach(btn => {
       btn.addEventListener("click", () => {
         loadTrendDays = Number(btn.dataset.days);
+        // Changer de période, c'est demander un autre cadre : garder une
+        // fenêtre de dix jours à l'intérieur de six mois ferait passer le
+        // sélecteur pour une panne.
+        loadTrendZoom = null;
         renderDetail(id, sessionId);
       });
     });
@@ -5354,7 +5573,12 @@
 
     detail.querySelectorAll(".load-trend-day").forEach(col => {
       const open = () => openCalendarOn(col.dataset.day, id);
-      col.addEventListener("click", open);
+      col.addEventListener("click", () => {
+        // Le clic qui termine un glissement vise la colonne où le doigt s'est
+        // levé ; il a déjà servi à zoomer.
+        if (loadTrendJustBrushed) { loadTrendJustBrushed = false; return; }
+        open();
+      });
       col.addEventListener("keydown", e => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
       });
@@ -5392,6 +5616,15 @@
     detail.querySelector(".hr-curve-reset")?.addEventListener("click", () => {
       hrCurveZoom = null;
       renderDetail(id, sessionId);
+    });
+
+    detail.querySelectorAll("[data-load-trend]").forEach(wireLoadTrendChart);
+
+    detail.querySelectorAll(".load-trend-reset").forEach(btn => {
+      btn.addEventListener("click", () => {
+        loadTrendZoom = null;
+        renderDetail(id, sessionId);
+      });
     });
 
     detail.querySelectorAll(".hoverpt").forEach(pt => {
