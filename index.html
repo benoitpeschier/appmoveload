@@ -1079,6 +1079,8 @@
     "PPG seulement": "Conditioning only",
     "Au-dessus": "Above ref.",
     "Seul(e) athlète": "Only athlete in",
+    "pas de mesure sur cette fenêtre": "no measurement in this window",
+    "— aucun pic mesuré sur ce créneau, le radar ne dit rien.": "— no peak measured in this slot, the radar says nothing.",
     "Suivant": "Next",
     "Suivi des athlètes": "Athlete tracking",
     "Survole un point du record pour voir sa valeur et la date où il a été établi.": "Hover a record point to see its value and the date it was set.",
@@ -2211,13 +2213,21 @@
   /// `x.records` est rangé sous le créneau que *cet athlète-là* regarde, qui
   /// n'est pas forcément celui qu'on lit à l'écran. Le radar a besoin des
   /// pairs sur la même eau que l'athlète affiché, donc il les recalcule.
-  /// `null` quand le pair n'a aucune séance sur ce créneau : il ne compte
+  /// `null` quand le pair n'a **aucun record** sur ce créneau : il ne compte
   /// alors ni dans le meilleur, ni dans le nombre d'athlètes annoncé.
+  ///
+  /// Avoir des séances ne suffit pas : une séance en bateau peut n'avoir
+  /// aucun pic — vu le 2026-12-06 sur deux sorties K1 du 2026-09-25, zones
+  /// mécaniques comprises mais les huit fenêtres à `null`. Compter leur
+  /// auteur parmi les athlètes comparés gonflerait le nombre annoncé avec
+  /// quelqu'un qui n'apporte aucun chiffre.
   function recordsIn(x, key) {
     if (!key) return null;
     const pool = (x.sessions || []).filter(
       s => matchesFilterMode(s) && !s.isConditioning && contextKey(s) === key);
-    return pool.length ? bestByWindow(pool).records : null;
+    if (!pool.length) return null;
+    const best = bestByWindow(pool);
+    return RADAR_WINDOWS.some(w => best.dates[w] != null) ? best.records : null;
   }
 
   /// Les records contre lesquels **cette séance-là** se lit : ceux de son
@@ -4611,8 +4621,14 @@
       // field" rather than silently flattening the chart to nothing.
       const best = Math.max(a.records[wnd] || 0, ...field.map(r => r[wnd] || 0));
       const pct = best > 0 ? Math.min(100, Math.round((a.records[wnd] / best) * 100)) : 0;
-      return { wnd, pct, value: a.records[wnd], best, angle: angleFor(i) };
+      // Zéro peut vouloir dire « très faible » ou « jamais mesuré », et le
+      // dessin les posait au même endroit : au centre. La date du record
+      // départage — `bestByWindow` la laisse à `null` quand aucune séance ne
+      // porte la fenêtre — et le sommet devient alors un anneau vide.
+      const mesure = a.recordDates ? a.recordDates[wnd] != null : (a.records[wnd] || 0) > 0;
+      return { wnd, pct, value: a.records[wnd], best, mesure, angle: angleFor(i) };
     });
+    const rienMesure = pts.every(p => !p.mesure);
 
     const ringPath = frac => RADAR_WINDOWS.map((_, i) => {
       const ang = angleFor(i);
@@ -4638,13 +4654,17 @@
     const visibleDots = pts.map(p => {
       const r = radiusFor(p.pct);
       const x = cx + Math.cos(p.angle) * r, y = cy + Math.sin(p.angle) * r;
-      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="var(--accent)"/>`;
+      return p.mesure
+        ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="var(--accent)"/>`
+        : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="none" stroke="var(--accent)" stroke-width="1.4"/>`;
     }).join("");
     const dots = pts.map(p => {
       const r = radiusFor(p.pct);
       const x = cx + Math.cos(p.angle) * r, y = cy + Math.sin(p.angle) * r;
-      const label = `${RADAR_LABELS[p.wnd]} — ${p.pct}%`;
-      const value = `${p.value.toFixed(2)} m/s² (meilleur ${p.best.toFixed(2)})`;
+      const label = p.mesure ? `${RADAR_LABELS[p.wnd]} — ${p.pct}%` : RADAR_LABELS[p.wnd];
+      const value = p.mesure
+        ? `${p.value.toFixed(2)} m/s² (meilleur ${p.best.toFixed(2)})`
+        : t("pas de mesure sur cette fenêtre");
       return `<circle class="hoverpt" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9" fill="transparent" data-label="${label}" data-value="${value}"/>`;
     }).join("");
     const labels = RADAR_WINDOWS.map((wnd, i) => {
@@ -4658,7 +4678,7 @@
       <path d="${dataPath}" fill="var(--accent)" fill-opacity="0.22" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>
       ${visibleDots}${scaleTicks}${labels}${dots}
     </svg>`;
-    return { svg, peerCount: field.length + 1 };
+    return { svg, peerCount: field.length + 1, rienMesure };
   }
 
   /// Session vs. own-record curve — same 6 windows as the radar, evenly spaced
@@ -5329,9 +5349,13 @@
     // sexe seul : « Homme · null » s'affichait sur un athlète tout en PPG.
     const ground = contextLabel(a.boatContext);
     const categoryLabel = ground ? `${GENDER_LABEL[a.gender]} · ${ground}` : GENDER_LABEL[a.gender];
-    const radarNote = radar.peerCount <= 1
-      ? `<p class="empty-note" style="margin-top:0.6rem">${t("Seul(e) athlète")} ${categoryLabel} ${t("— pas de comparaison possible.")}</p>`
-      : `<p class="athlete-meta" style="margin-top:0.6rem">${categoryLabel} · ${radar.peerCount} ${t("athlètes")}</p>`;
+    // Sans un seul pic mesuré, l'octogone se replie sur son centre et se lit
+    // « nul partout » : c'est la lecture d'une absence, pas d'une faiblesse.
+    const radarNote = radar.rienMesure
+      ? `<p class="empty-note" style="margin-top:0.6rem">${categoryLabel} ${t("— aucun pic mesuré sur ce créneau, le radar ne dit rien.")}</p>`
+      : radar.peerCount <= 1
+        ? `<p class="empty-note" style="margin-top:0.6rem">${t("Seul(e) athlète")} ${categoryLabel} ${t("— pas de comparaison possible.")}</p>`
+        : `<p class="athlete-meta" style="margin-top:0.6rem">${categoryLabel} · ${radar.peerCount} ${t("athlètes")}</p>`;
 
     return `
       <div class="detail-head">
