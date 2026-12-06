@@ -2208,6 +2208,22 @@
     return { records, dates };
   }
 
+  /// Les huit derniers 45 s du créneau — la tendance de la carte.
+  ///
+  /// **Le créneau, comme les records.** Sans ce filtre la courbe de la carte
+  /// mettait bout à bout des embarcations différentes : sur la carte de
+  /// Benoît, six K1, un KX et un C1 sur une seule ligne, le pic du KX fixant
+  /// l'échelle de toute la courbe, et la flèche de pourcentage comparant un
+  /// K1 de septembre à un C1 de novembre. Deux lignes plus bas, les records
+  /// se rangeaient déjà par créneau. Vu le 2026-12-06.
+  function recentHistory(paddling, key) {
+    return paddling
+      .filter(s => contextKey(s) === key
+        && s.mechanicalPeaks && s.mechanicalPeaks["45"] != null)
+      .slice(-8)
+      .map(s => ({ d: shortDate(s.date), v: s.mechanicalPeaks["45"] }));
+  }
+
   /// Les records d'un athlète **sur un créneau donné**, et non sur le sien.
   ///
   /// `x.records` est rangé sous le créneau que *cet athlète-là* regarde, qui
@@ -2351,10 +2367,7 @@
     // Gardé pour l'en-tête du détail, qui n'en montre qu'une.
     a.note = a.notes[0];
 
-    a.history = paddling
-      .filter(s => s.mechanicalPeaks && s.mechanicalPeaks["45"] != null)
-      .slice(-8)
-      .map(s => ({ d: shortDate(s.date), v: s.mechanicalPeaks["45"] }));
+    a.history = recentHistory(paddling, a.boatContext);
 
     const own = bestByWindow(paddling.filter(s => contextKey(s) === a.boatContext));
     a.records = own.records;
