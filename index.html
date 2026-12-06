@@ -2439,6 +2439,24 @@
     return (a.sessions || []).filter(x => matchesFilterMode(x) && x.date >= fromIso && x.date <= toIso);
   }
 
+  /// Cette séance a-t-elle eu un cardio ?
+  ///
+  /// **Exact, et non deviné** — c'est le raisonnement de
+  /// `Service/moveload_service/contract.py` : chaque battement tombe dans
+  /// l'une des trois zones, il n'y a pas de case sous I1, donc une somme
+  /// nulle ne peut venir que d'une série vide. Sangle oubliée, ou passée à
+  /// la lessive. **Ce zéro n'est pas du temps facile**, et les trois règles
+  /// de charge le comptaient comme tel : une semaine d'intervalles sangle
+  /// morte se lisait « moins d'une minute en I3 ».
+  const hasHeartRate = s => (s.hr[0] + s.hr[1] + s.hr[2]) > 0;
+
+  /// Cette séance a-t-elle des zones mécaniques ? `null` quand on ne peut pas
+  /// le dire — séance synchronisée avant le build 87, où la référence
+  /// utilisée n'a pas voyagé. Faux veut dire « aucune référence confirmée sur
+  /// ce créneau », et les trois zones sont alors des zéros sans mesure
+  /// derrière : c'est l'état de tous les créneaux de plat, qui naissent vides.
+  const hasMechZones = s => s.mechAnchorUsed == null ? null : s.mechAnchorUsed > 0;
+
   const zoneSum = (list, key) => list.reduce((acc, x) => acc + x[key][0] + x[key][1] + x[key][2], 0);
   const zoneWeighted = (x, key) => LOAD_RULES.zoneWeights.reduce((acc, w, i) => acc + w * x[key][i], 0);
   const pct = (now, was) => Math.round((now / was - 1) * 100);
@@ -2489,8 +2507,12 @@
     const first = (a.sessions || []).filter(matchesFilterMode).map(x => x.date).sort()[0];
     if (!first || first > refFrom) return null;
 
-    const recent = sessionsBetween(a, recentFrom, todayIso);
-    const reference = sessionsBetween(a, refFrom, refTo);
+    // Les sommes, elles, ne bougent pas : un zéro n'alourdit rien. Ce que le
+    // filtre change ici, ce sont les **comptes** juste en dessous — « par
+    // semaine sur les 3 précédentes » ne doit pas être certifié par des
+    // séances où rien n'a été enregistré.
+    const recent = sessionsBetween(a, recentFrom, todayIso).filter(hasHeartRate);
+    const reference = sessionsBetween(a, refFrom, refTo).filter(hasHeartRate);
     if (reference.length < 3 || !recent.length) return null;
 
     const nowAll = zoneSum(recent, "hr");
@@ -2526,7 +2548,10 @@
   function flatIntensityNote(a, todayIso) {
     const R = LOAD_RULES;
     const from = isoShift(todayIso, -(R.flatDays - 1));
-    const list = sessionsBetween(a, from, todayIso);
+    // Le seuil porte sur les séances **mesurées** : trois sorties sangle
+    // morte ne disent rien de l'intensité, et la règle se tait plutôt que
+    // d'annoncer une absence d'I3 que personne n'a constatée.
+    const list = sessionsBetween(a, from, todayIso).filter(hasHeartRate);
     if (list.length < R.flatMinSessions) return null;
     const i3 = list.reduce((acc, x) => acc + x.hr[2], 0);
     if (i3 >= R.flatMaxI3Seconds) return null;
@@ -2546,8 +2571,13 @@
   function perceivedLoadNote(a, todayIso) {
     const R = LOAD_RULES;
     const from = isoShift(todayIso, -(R.divergeDays - 1));
+    // Le score somme le cardio et le mécanique : il faut les deux. Une
+    // séance à qui l'un des deux manque arriverait dernière du classement
+    // sans l'avoir mérité, et c'est précisément la dernière place que la
+    // règle commente. `null` — avant le build 87 — n'est pas un non.
     const list = sessionsBetween(a, from, todayIso)
-      .filter(x => !x.isConditioning && x.rpe != null);
+      .filter(x => !x.isConditioning && x.rpe != null
+        && hasHeartRate(x) && hasMechZones(x) !== false);
     if (list.length < R.divergeMinSessions) return null;
 
     const scored = list.map(x => ({ s: x, load: zoneWeighted(x, "hr") + zoneWeighted(x, "mech") }));
@@ -2614,6 +2644,12 @@
             duration: Math.round((s.durationSeconds || 0) / 60),
             hr: [s.hrZone1Seconds || 0, s.hrZone2Seconds || 0, s.hrZone3Seconds || 0],
             mech: [s.mechZone1Seconds || 0, s.mechZone2Seconds || 0, s.mechZone3Seconds || 0],
+            // La référence contre laquelle les trois zones mécaniques ont été
+            // lues. Zéro veut dire « aucune référence confirmée » : les trois
+            // nombres au-dessus ne valent alors rien, et le contrat du service
+            // les retire plutôt que de les envoyer. `null` avant le build 87,
+            // où la question n'a pas de réponse — une absence n'est pas un non.
+            mechAnchorUsed: typeof s.mechZoneAnchorUsed === "number" ? s.mechZoneAnchorUsed : null,
             aboveAnchor: s.secondsAboveAnchor || 0,
             // Ce que l'analyse a retiré du temps compté : la marche vers
             // l'eau, et les passages sans effort. `null` plutôt que 0 sur
