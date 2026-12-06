@@ -1063,8 +1063,7 @@
     "Mécanique": "Mechanical",
     "Précédent": "Previous",
     "Record": "Record",
-    "Records et comparaison ne portent que sur les séances dans cette embarcation.": "Records and comparison cover only sessions in this boat.",
-    "Les records ne portent que sur les séances de ce créneau. La comparaison entre athlètes, elle, reste par embarcation.": "Records cover only the sessions in this slot. Comparison between athletes stays per boat.",
+    "Les records et la comparaison entre athlètes ne portent que sur les séances de ce créneau : sur le plat le tronc accélère moins, et un pourcentage pris sur l'autre eau ne voudrait rien dire.": "Records and the comparison between athletes cover only the sessions in this slot: the trunk accelerates less on flat water, so a percentage taken from the other water would mean nothing.",
     "Records tous temps par fenêtre — % du meilleur de la catégorie (échelle 50-100 %)": "All-time records by window — % of the best in the category (scale 50–100%)",
     "Revenir à": "Back to",
     "Répartition — dernière séance": "Split — last session",
@@ -2133,10 +2132,11 @@
     return flat ? boat + " " + t("plat") : boat;
   }
 
-  /// L'embarcation seule d'une clé — la catégorie de comparaison, qui ne se
-  /// divise pas par l'eau : un groupe de pairs coupé en deux n'aurait plus
-  /// personne dedans, et un pourcentage doit vouloir dire la même chose pour
-  /// tout le monde.
+  /// L'embarcation seule d'une clé — *qui* le radar compare. L'eau ne coupe
+  /// pas le groupe, elle choisit *ce qu'on y lit* : chaque pair est repris
+  /// sur le créneau de l'athlète affiché (`recordsIn`), et celui qui n'y a
+  /// jamais pagayé sort du calcul. Un pourcentage doit vouloir dire la même
+  /// chose pour tout le monde, et le plat ne se divise pas par l'eau vive.
   function boatOf(key) {
     return key ? key.split("|")[0] : null;
   }
@@ -2155,9 +2155,9 @@
   }
 
   /// Le créneau sous lequel on lit un athlète : **son embarcation et son
-  /// eau**. Ses records et sa courbe s'y rangent. Le groupe de pairs, lui,
-  /// ne prend que l'embarcation — `boatOf` — : l'eau le couperait en deux et
-  /// un pourcentage doit vouloir dire la même chose pour tout le monde.
+  /// eau**. Ses records, sa courbe et son radar s'y rangent. Le groupe de
+  /// pairs se forme sur l'embarcation seule — `boatOf` — mais chacun y est
+  /// relu sur le créneau affiché, jamais sur le sien.
   ///
   /// Deliberately the most-used boat, not the most recent one. Taking the
   /// latest session let a single outing in another boat reclassify an
@@ -2204,6 +2204,20 @@
       dates[w] = bestDate;
     });
     return { records, dates };
+  }
+
+  /// Les records d'un athlète **sur un créneau donné**, et non sur le sien.
+  ///
+  /// `x.records` est rangé sous le créneau que *cet athlète-là* regarde, qui
+  /// n'est pas forcément celui qu'on lit à l'écran. Le radar a besoin des
+  /// pairs sur la même eau que l'athlète affiché, donc il les recalcule.
+  /// `null` quand le pair n'a aucune séance sur ce créneau : il ne compte
+  /// alors ni dans le meilleur, ni dans le nombre d'athlètes annoncé.
+  function recordsIn(x, key) {
+    if (!key) return null;
+    const pool = (x.sessions || []).filter(
+      s => matchesFilterMode(s) && !s.isConditioning && contextKey(s) === key);
+    return pool.length ? bestByWindow(pool).records : null;
   }
 
   /// Les records contre lesquels **cette séance-là** se lit : ceux de son
@@ -4570,7 +4584,23 @@
   }
 
   function radarSVG(a) {
-    const peers = peerGroup(a);
+    // **Le dénominateur se calcule sur la même eau que le numérateur.**
+    //
+    // Les pairs étaient pris par embarcation seule — ce qu'ils restent — mais
+    // chacun apportait les records rangés sous *son* créneau à lui. Un
+    // athlète lu en « K1 plat » voyait donc ses records du plat divisés par
+    // les records d'eau vive des autres, et à effort égal le tronc accélère
+    // moins sur le plat : le radar mesurait l'eau, pas l'athlète. Le seul à
+    // avoir des séances sur le plat y lisait 50 à 65 % de lui-même, sous une
+    // légende qui annonçait quatre athlètes dont aucun n'avait mis un coup de
+    // pagaie sur ce créneau. Vu par Benoît le 2026-12-06.
+    //
+    // Un pair sans séance sur ce créneau ne compte plus nulle part : ni dans
+    // le meilleur, ni dans le nombre annoncé sous le radar.
+    const field = peerGroup(a)
+      .filter(x => x.id !== a.id)
+      .map(x => recordsIn(x, a.boatContext))
+      .filter(Boolean);
     const n = RADAR_WINDOWS.length;
     const cx = 130, cy = 116, R = 84;
     const angleFor = i => (Math.PI * 2 * i / n) - Math.PI / 2;
@@ -4579,7 +4609,7 @@
       // Include the athlete's own record: they are by definition part of
       // their category, so an empty peer group should read as "best of the
       // field" rather than silently flattening the chart to nothing.
-      const best = Math.max(a.records[wnd] || 0, ...peers.map(p => p.records[wnd] || 0));
+      const best = Math.max(a.records[wnd] || 0, ...field.map(r => r[wnd] || 0));
       const pct = best > 0 ? Math.min(100, Math.round((a.records[wnd] / best) * 100)) : 0;
       return { wnd, pct, value: a.records[wnd], best, angle: angleFor(i) };
     });
@@ -4628,7 +4658,7 @@
       <path d="${dataPath}" fill="var(--accent)" fill-opacity="0.22" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>
       ${visibleDots}${scaleTicks}${labels}${dots}
     </svg>`;
-    return { svg, peerCount: peers.length };
+    return { svg, peerCount: field.length + 1 };
   }
 
   /// Session vs. own-record curve — same 6 windows as the radar, evenly spaced
@@ -5293,7 +5323,12 @@
     // Le radar compare aux pairs, que les règles ferment à l'athlète : en
     // mode athlète il n'est ni dessiné ni calculé.
     const radar = athleteMode ? { svg: "", peerCount: 0 } : radarSVG(a);
-    const categoryLabel = `${GENDER_LABEL[a.gender]} · ${a.boatType}`;
+    // Le créneau entier, parce que c'est lui que le radar compare depuis le
+    // 2026-12-06 — et « Homme · K1 » sous un sélecteur réglé sur « K1 plat »
+    // disait déjà le contraire de ce qui était calculé. Sans embarcation, le
+    // sexe seul : « Homme · null » s'affichait sur un athlète tout en PPG.
+    const ground = contextLabel(a.boatContext);
+    const categoryLabel = ground ? `${GENDER_LABEL[a.gender]} · ${ground}` : GENDER_LABEL[a.gender];
     const radarNote = radar.peerCount <= 1
       ? `<p class="empty-note" style="margin-top:0.6rem">${t("Seul(e) athlète")} ${categoryLabel} ${t("— pas de comparaison possible.")}</p>`
       : `<p class="athlete-meta" style="margin-top:0.6rem">${categoryLabel} · ${radar.peerCount} ${t("athlètes")}</p>`;
@@ -5411,7 +5446,7 @@
     return `<div class="boat-picker">
       <span class="boat-picker-label">${t("Embarcation analysée")}</span>
       <span class="seg" id="boatSeg">${buttons}</span>${reset}
-      <p class="chart-note">${t("Les records ne portent que sur les séances de ce créneau. La comparaison entre athlètes, elle, reste par embarcation.")}${
+      <p class="chart-note">${t("Les records et la comparaison entre athlètes ne portent que sur les séances de ce créneau : sur le plat le tronc accélère moins, et un pourcentage pris sur l'autre eau ne voudrait rien dire.")}${
         a.boatIsOverridden ? "" : `${t(" Par défaut, la plus utilisée")}${a.availableContexts.length > 1 ? t(" de son historique") : ""}.`
       }</p>
     </div>`;
