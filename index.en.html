@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MoveLoad — Training load for canoe and kayak</title>
+<meta name="description" content="Two loads instead of one: the heart and the stroke. A Movesense sensor on the chest, an iPhone app for the athlete, a dashboard for the coach.">
+<link rel="canonical" href="https://moveload.app/index.en.html">
+<link rel="alternate" hreflang="en" href="https://moveload.app/index.en.html">
+<link rel="alternate" hreflang="fr" href="https://moveload.app/">
+<link rel="icon" href="marque/moveload-symbole-noir.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:title" content="MoveLoad — Training load for canoe and kayak">
+<meta property="og:description" content="Two loads instead of one: the heart and the stroke.">
+<meta property="og:url" content="https://moveload.app/index.en.html">
+<style>
+  /* Les jetons sont ceux des pages de contenu du site — guide, contact,
+     confidentialité — pour que la page d'accueil n'ait pas l'air d'un autre
+     site. Seules les deux bandes sombres sont nouvelles : elles appliquent la
+     règle de marquage Movesense, blanc sur noir. */
+  :root {
+    --ground: #EDF2EF;
+    --surface: #FFFFFF;
+    --surface-2: #F5F8F6;
+    --ink: #10221E;
+    --ink-muted: #4C625C;
+    --border: #D2DEDA;
+    --accent: #146B5E;
+    --accent-ink: #0B4238;
+    --accent-soft: #DCEEE9;
+    --shadow: 0 1px 2px rgba(16,34,30,.06), 0 8px 24px -12px rgba(16,34,30,.12);
+
+    /* La bande sombre ne suit pas le thème : le blanc sur noir est la matière
+       de la marque, pas une humeur de l'interface. */
+    --night: #0A0E0D;
+    --night-ink: #F2F6F4;
+    --night-muted: #9DB2AC;
+    --night-accent: #6FCDB9;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #0A1613;
+      --surface: #0F1C19;
+      --surface-2: #142722;
+      --ink: #E7F0EC;
+      --ink-muted: #93A9A2;
+      --border: #24413A;
+      --accent: #4FB6A3;
+      --accent-ink: #C9EEE4;
+      --accent-soft: #163832;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px -12px rgba(0,0,0,.5);
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+    font-size: 17px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3 {
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    line-height: 1.2;
+    text-wrap: balance;
+    margin: 0;
+  }
+
+  a { color: var(--accent); }
+  a:focus-visible, button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+
+  .shell { max-width: 62rem; margin: 0 auto; padding: 0 1.25rem; }
+  .prose { max-width: 40rem; }
+
+  /* ---------- Bandeau ---------- */
+
+  .masthead { border-bottom: 1px solid var(--border); background: var(--surface); }
+  .masthead-inner {
+    max-width: 62rem; margin: 0 auto; padding: 1rem 1.25rem;
+    display: flex; flex-wrap: wrap; gap: .75rem 1.25rem;
+    align-items: center; justify-content: space-between;
+  }
+  .masthead .logo { display: block; width: 168px; height: auto; }
+  .masthead .logo.dark { display: none; }
+  @media (prefers-color-scheme: dark) {
+    .masthead .logo.light { display: none; }
+    .masthead .logo.dark { display: block; }
+  }
+  nav a { color: var(--accent); text-decoration: none; margin-left: 1.1rem; font-size: .95rem; }
+  nav a:first-child { margin-left: 0; }
+
+  /* ---------- Ouverture ---------- */
+
+  .hero { background: var(--night); color: var(--night-ink); padding: 4.5rem 0 4rem; }
+  .hero .shell { display: grid; gap: 2.5rem; }
+  .hero h1 { font-size: clamp(2.4rem, 6vw, 3.6rem); letter-spacing: -.01em; margin: 0; }
+  .hero .lead { font-size: 1.2rem; color: var(--night-muted); max-width: 36rem; margin: 1.1rem 0 0; }
+  .hero .lead strong { color: var(--night-ink); font-weight: 600; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: center; }
+  .btn {
+    display: inline-block; text-decoration: none; font-weight: 600; font-size: 1rem;
+    padding: .78rem 1.4rem; border-radius: 10px; border: 1px solid transparent;
+  }
+  .btn-primary { background: var(--night-accent); color: #06231D; }
+  .btn-ghost { border-color: rgba(242,246,244,.35); color: var(--night-ink); }
+  .hero .utility { color: var(--night-muted); font-size: .95rem; margin: 0; }
+  .hero .utility a { color: var(--night-accent); }
+
+  /* ---------- Sections claires ---------- */
+
+  section { padding: 4rem 0; }
+  .eyebrow {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: .76rem; letter-spacing: .14em; text-transform: uppercase;
+    color: var(--ink-muted); margin: 0 0 .7rem;
+  }
+  section h2 { font-size: clamp(1.7rem, 3.4vw, 2.2rem); margin: 0 0 .9rem; }
+  section > .shell > p { max-width: 40rem; }
+
+  .trio { display: grid; gap: 1.1rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); margin-top: 2.2rem; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    padding: 1.4rem 1.5rem; box-shadow: var(--shadow);
+    display: flex; flex-direction: column; gap: .6rem;
+  }
+  .card h3 { font-size: 1.2rem; }
+  .card p { margin: 0; color: var(--ink-muted); font-size: .97rem; }
+
+  .pairs { list-style: none; padding: 0; margin: 1.8rem 0 0; max-width: 40rem; }
+  .pairs li { border-top: 1px solid var(--border); padding: .95rem 0; }
+  .pairs li:last-child { border-bottom: 1px solid var(--border); }
+  .pairs strong { display: block; }
+  .pairs span { color: var(--ink-muted); font-size: .97rem; }
+
+  .callout { background: var(--accent-soft); border-radius: 12px; padding: 1rem 1.2rem; margin: 1.6rem 0 0; max-width: 40rem; }
+  .callout p { margin: 0; }
+
+  /* ---------- L'abonnement ---------- */
+
+  .offer {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
+    padding: 1.8rem; box-shadow: var(--shadow); max-width: 40rem; margin-top: 2rem;
+  }
+  .offer h3 { font-size: 1.35rem; margin-bottom: .8rem; }
+  .offer ul { padding-left: 1.1rem; margin: 0 0 1.4rem; }
+  .offer li { margin: .45rem 0; }
+  .offer .price { font-size: 1.05rem; color: var(--ink-muted); margin: 0 0 1.4rem; }
+  .btn-solid { background: var(--accent); color: #FFFFFF; }
+  @media (prefers-color-scheme: dark) { .btn-solid { color: #06231D; } }
+
+  /* ---------- Ce qu'il faut, bande sombre ---------- */
+
+  .kit { background: var(--night); color: var(--night-ink); }
+  .kit h2, .kit h3 { color: var(--night-ink); }
+  .kit .eyebrow { color: var(--night-muted); }
+  .kit p { color: var(--night-muted); }
+  .kit .layout { display: grid; gap: 2.5rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+  @media (min-width: 52rem) { .kit .layout { grid-template-columns: 1fr 15rem; } }
+
+  /* Le disque reprend la règle de marquage du capteur : rond, blanc sur noir.
+     Son diamètre à l'écran vaut le Ø 26,8 mm de la zone d'impression. */
+  .sticker { display: grid; gap: .8rem; justify-items: center; }
+  .sticker .disc {
+    width: 190px; height: 190px; border-radius: 50%;
+    background: #000; border: 1px solid rgba(242,246,244,.18);
+    display: grid; place-items: center;
+  }
+  .sticker .disc img { width: 74%; height: auto; }
+  .sticker figcaption {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: .72rem; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--night-muted); text-align: center;
+  }
+
+  .kit .specs { list-style: none; padding: 0; margin: 1.8rem 0 0; max-width: 36rem; }
+  .kit .specs li { border-top: 1px solid rgba(242,246,244,.14); padding: .9rem 0; display: grid; gap: .15rem; }
+  .kit .specs li:last-child { border-bottom: 1px solid rgba(242,246,244,.14); }
+  .kit .specs strong { color: var(--night-ink); }
+  .kit .specs span { color: var(--night-muted); font-size: .95rem; }
+
+  .vendor { margin-top: 2.6rem; padding-top: 1.6rem; border-top: 1px solid rgba(242,246,244,.14); display: flex; flex-wrap: wrap; gap: 1rem 1.6rem; align-items: center; }
+  .vendor img { height: 34px; width: auto; }
+  .vendor p { margin: 0; font-size: .9rem; max-width: 30rem; }
+
+  /* ---------- Pied ---------- */
+
+  footer { border-top: 1px solid var(--border); background: var(--surface); padding: 2.5rem 0 3rem; }
+  footer .cols { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+  footer h4 { font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-muted); margin: 0 0 .6rem; font-weight: 600; }
+  footer ul { list-style: none; padding: 0; margin: 0; }
+  footer li { margin: .35rem 0; }
+  footer a { text-decoration: none; }
+  .legal { color: var(--ink-muted); font-size: .85rem; margin-top: 2rem; border-top: 1px solid var(--border); padding-top: 1.2rem; }
+</style>
+</head>
+<body>
+
+<div class="masthead">
+  <div class="masthead-inner">
+    <a href="index.en.html" aria-label="MoveLoad, home">
+      <img class="logo light" src="marque/moveload-logotype-horizontal-noir.svg" alt="MoveLoad" width="5274" height="819">
+      <img class="logo dark" src="marque/moveload-logotype-horizontal-blanc.svg" alt="MoveLoad" width="5274" height="819">
+    </a>
+    <nav>
+      <a href="#measures">What it measures</a>
+      <a href="#subscription">Subscription</a>
+      <a href="guide.en.html">User guide</a>
+      <a href="coach/">Dashboard</a>
+      <a href="./">Français</a>
+    </nav>
+  </div>
+</div>
+
+<div class="hero">
+  <div class="shell">
+    <div>
+      <h1>Two loads, not one.</h1>
+      <p class="lead">MoveLoad measures what a canoe or kayak session actually cost, from a Movesense sensor worn on the chest strap. It reports <strong>two loads instead of one</strong>: the cardiac load, in zones I1, I2, I3, and a mechanical load read from the trunk's acceleration. The sensor records the session on its own. The athlete collects it on an iPhone. <strong>The coach reads the whole team</strong> from a web page.</p>
+    </div>
+    <div class="actions">
+      <a class="btn btn-primary" href="#subscription">Subscribe my team</a>
+      <a class="btn btn-ghost" href="https://apps.apple.com/app/id6801843194">The athlete app, free</a>
+    </div>
+    <p class="utility">Coach already signed up: <a href="coach/">open the dashboard</a>.</p>
+  </div>
+</div>
+
+<section id="measures">
+  <div class="shell">
+    <p class="eyebrow">What it measures</p>
+    <h2>Two loads, and a morning test</h2>
+    <p>A low heart rate does not mean an easy session. MoveLoad therefore measures a second load, read from the body rather than from the heart. Everything that compares passes through the boat: a K1, a C1 and a kayak cross boat each carry their own references and their own records.</p>
+    <p>Two things stay out of the counted time: the walk to and from the water, and the stretches with no effort. On one real slalom session they came to 36% of the recording. Both measurements use the same mask, so they describe the same span of the session.</p>
+
+    <div class="trio">
+      <div class="card">
+        <h3>The cardiac load</h3>
+        <p>The time spent in each intensity zone: I1, I2, I3. Beats are measured at the chest, not at the wrist. Each zone carries its own trend curve: a total can stay flat while I1 falls and I3 climbs.</p>
+      </div>
+      <div class="card">
+        <h3>The mechanical load</h3>
+        <p>The sensor samples the trunk's acceleration at 52 Hz. MoveLoad turns it into time spent in three zones, set as a fraction of the athlete's own 45-second reference — their best sustained 45 seconds, not a population average. Every session also keeps a peak curve, from 3 seconds to 3 minutes.</p>
+      </div>
+      <div class="card">
+        <h3>The morning test</h3>
+        <p>Five minutes lying down, five minutes standing. The app derives heart-rate variability from the R-R intervals and reads the morning against that athlete's own earlier ones. A measurement it is unsure of is filed with no figures at all: a number on screen always ends up being read.</p>
+      </div>
+    </div>
+
+    <div class="callout">
+      <p><strong>The verdict describes, it does not prescribe.</strong> MoveLoad names the physiological picture and the deltas behind it, never the session to do. It is not a medical device, and it makes no diagnosis.</p>
+    </div>
+  </div>
+</section>
+
+<section id="dashboard" style="background:var(--surface-2); border-block:1px solid var(--border)">
+  <div class="shell">
+    <p class="eyebrow">Coach side</p>
+    <h2>The whole team from a browser</h2>
+    <p>The coach works from a web page. Nothing to install, and no sensor needed on the coach's side. An athlete joins a team with an invitation the coach hands them; their sessions then arrive on the dashboard on their own.</p>
+
+    <ul class="pairs">
+      <li><strong>Each athlete's calendar</strong><span>Sessions day by day, the time spent in the cardiac and mechanical zones, the morning tests set among them. The calendar exports as CSV.</span></li>
+      <li><strong>The session in detail</strong><span>The split into zones, the heart-rate curve at one point per second, the peak curve against the athlete's records.</span></li>
+      <li><strong>The athlete's two ratings</strong><span>Perceived exertion, 1 to 10, and how they felt, from awful to excellent. A 7 out of 10 does not read the same after an &ldquo;excellent&rdquo; as after an &ldquo;awful&rdquo;.</span></li>
+      <li><strong>The wellness questionnaire</strong><span>Fatigue, sleep, soreness, stress, mood. The coach sees the total score only: an athlete whose &ldquo;stress 2/5&rdquo; is read by their coach stops answering honestly.</span></li>
+      <li><strong>Invitations</strong><span>An invitation is worth one seat, serves once and expires after seven days. The athlete scans it, and the seat is taken.</span></li>
+      <li><strong>Several teams, several coaches</strong><span>An athlete can belong to several teams, and a team can have several coaches. Sessions are stored once, not copied per team.</span></li>
+    </ul>
+  </div>
+</section>
+
+<section id="subscription">
+  <div class="shell">
+    <p class="eyebrow">The subscription</p>
+    <h2>The athlete's app is free. The dashboard is not.</h2>
+    <p>The athlete bought the sensor. Their app stays free and whole. What is paid for is the coach's dashboard, by subscription and <strong>per team</strong>, monthly or yearly.</p>
+
+    <div class="offer">
+      <h3>What the subscription includes</h3>
+      <ul>
+        <li>The dashboard, for the whole team, with no limit on athletes.</li>
+        <li>Invitations, seats, and the user guide to share with the athletes.</li>
+        <li>Questions by email, answered by the person who writes the app.</li>
+      </ul>
+      <p class="price"><strong>The price is not set yet.</strong> An email is enough to talk it through, and to hear first on the day it is set.</p>
+      <a class="btn btn-solid" href="mailto:contact@moveload.app?subject=MoveLoad%20dashboard%20subscription">Write to contact@moveload.app</a>
+    </div>
+
+    <div class="callout">
+      <p><strong>If the subscription stops, nothing is destroyed.</strong> The coach loses the dashboard. The athletes keep recording and syncing. Everything reappears with the next payment.</p>
+    </div>
+  </div>
+</section>
+
+<section class="kit">
+  <div class="shell">
+    <p class="eyebrow">What you need</p>
+    <h2>A sensor, a strap, an iPhone</h2>
+
+    <div class="layout">
+      <div>
+        <ul class="specs">
+          <li><strong>A Movesense Flash sensor</strong><span>Worn on the chest on a chest strap. It records the session on its own, with no phone on board. It costs &euro;550 including VAT.</span></li>
+          <li><strong>An iPhone on iOS 17.6 or later</strong><span>The athlete fetches the session afterwards, over Bluetooth. The app works offline. It has been on the App Store since 13 November 2026, in French and English.</span></li>
+          <li><strong>Without a sensor it still works</strong><span>The app loads example sessions, run through its real analysis chain. A coach sees what it does before anyone buys a sensor.</span></li>
+        </ul>
+
+        <div class="vendor">
+          <img src="marque/movesense-logomark-blanc.png" alt="Movesense" width="244" height="155">
+          <p>Movesense is a Finnish wearable sensor platform. MoveLoad runs its own firmware on it and reads raw acceleration. Almost no heart-rate strap allows that.</p>
+        </div>
+      </div>
+
+      <figure class="sticker">
+        <div class="disc">
+          <img src="marque/moveload-symbole-blanc.svg" alt="" width="1000" height="1000">
+        </div>
+        <figcaption>Sensor label<br>Ø 26.8 mm · white on black</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="shell prose">
+    <p class="eyebrow">What MoveLoad does not do</p>
+    <h2>No trackers, no advertising, no analytics</h2>
+    <p>The app works offline. The account exists for one thing: sharing sessions with a coach. It can be deleted from within the app.</p>
+    <p>What leaves the phone is deliberately small. The raw samples stay on the device: a two-hour session holds about 400,000 of them, and none are uploaded. The coach receives the session's figures — duration, zone times, the peak curve, a heart-rate curve at one point per second, and a nine-second extract of the best effort.</p>
+    <p>The database is hosted in Paris, in the europe-west9 region. The data stays in the European Union.</p>
+    <p>What is measured, who sees it and how to erase it is set out in full in <a href="privacy.en.html">the privacy policy</a>.</p>
+  </div>
+</section>
+
+<footer>
+  <div class="shell">
+    <div class="cols">
+      <div>
+        <h4>The product</h4>
+        <ul>
+          <li><a href="#measures">What it measures</a></li>
+          <li><a href="#subscription">The subscription</a></li>
+          <li><a href="https://apps.apple.com/app/id6801843194">The app on the App Store</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Using it</h4>
+        <ul>
+          <li><a href="coach/">The dashboard</a></li>
+          <li><a href="guide.en.html">The user guide</a></li>
+          <li><a href="contact.en.html">Contact and support</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>The small print</h4>
+        <ul>
+          <li><a href="privacy.en.html">Privacy</a></li>
+          <li><a href="legal-notice.en.html">Legal notice</a></li>
+          <li><a href="./">Français</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="legal">© 2026 Benoît Peschier · MoveLoad — training load tracking for canoe and kayak.<br>Movesense is a trademark of Suunto Oy. MoveLoad is not a medical device and makes no diagnosis.</div>
+  </div>
+</footer>
+
+<script>
+  // Les invitations créées avant le 2026-12-16 pointent sur la racine, qui
+  // servait alors le tableau de bord. Elles valent sept jours : ce renvoi les
+  // couvre, et ne coûte rien ensuite.
+  (function () {
+    var p = new URLSearchParams(location.search);
+    if (p.has("join") || p.has("invite")) {
+      location.replace("coach/" + location.search + location.hash);
+    }
+  })();
+</script>
+
+</body>
+</html>
