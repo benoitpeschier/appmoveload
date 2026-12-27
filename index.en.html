@@ -227,8 +227,8 @@
 <div class="hero">
   <div class="shell">
     <div>
-      <h1>Two loads, not one.</h1>
-      <p class="lead">MoveLoad measures what a canoe or kayak session actually cost, from a Movesense sensor worn on the chest strap. It reports <strong>two loads instead of one</strong>: the cardiac load, in zones I1, I2, I3, and a mechanical load read from the trunk's acceleration. The sensor records the session on its own. The athlete collects it on an iPhone. <strong>The coach reads the whole team</strong> from a web page.</p>
+      <h1>Training load in canoe slalom, finally measured</h1>
+      <p class="lead">MoveLoad measures what a canoe or kayak session actually cost, from a Movesense sensor worn on the chest strap. It reports <strong>two loads instead of one</strong>: the cardiac load, in zones I1, I2, I3, and a mechanical load determined from the trunk's acceleration. The sensor records the session on its own. The athlete collects it on an iPhone. <strong>The coach can follow their whole team</strong> from a web page.</p>
     </div>
     <div class="actions">
       <a class="btn btn-primary" href="#subscription">Subscribe my team</a>
@@ -241,22 +241,22 @@
 <section id="measures">
   <div class="shell">
     <p class="eyebrow">What it measures</p>
-    <h2>Two loads, and a morning test</h2>
-    <p>A low heart rate does not mean an easy session. MoveLoad therefore measures a second load, read from the body rather than from the heart. Everything that compares passes through the boat: a K1, a C1 and a kayak cross boat each carry their own references and their own records.</p>
-    <p>Two things stay out of the counted time: the walk to and from the water, and the stretches with no effort. On one real slalom session they came to 36% of the recording. Both measurements use the same mask, so they describe the same span of the session.</p>
+    <h2>Training load, and a heart-rate variability test</h2>
+    <p>A low heart rate does not mean the session was easy. MoveLoad therefore measures a second load, read from acceleration rather than from the heart's response to effort. Everything is compared by boat: a K1, a C1 and a kayak cross boat each carry their own references and their own records.</p>
+    <p>Two things stay out of the counted time: the walk to and from the water, and the stretches with no effort. On one real slalom session they can account for more than a third of the recording. The cardiac and mechanical measurements use the same mask, so they describe the same span of the session.</p>
 
     <div class="trio">
       <div class="card">
         <h3>The cardiac load</h3>
-        <p>The time spent in each intensity zone: I1, I2, I3. Beats are measured at the chest, not at the wrist. Each zone carries its own trend curve: a total can stay flat while I1 falls and I3 climbs.</p>
+        <p>The time spent in each intensity zone: I1, I2, I3. Beats are measured at the chest, not at the wrist. Each zone carries its own trend curve, which makes it easier to tell whether different training periods give objective, comparable results.</p>
       </div>
       <div class="card">
         <h3>The mechanical load</h3>
-        <p>The sensor samples the trunk's acceleration at 52 Hz. MoveLoad turns it into time spent in three zones, set as a fraction of the athlete's own 45-second reference — their best sustained 45 seconds, not a population average. Every session also keeps a peak curve, from 3 seconds to 3 minutes.</p>
+        <p>The sensor measures the trunk's acceleration at 52 Hz. MoveLoad turns it into time spent in three zones, set as a fraction of the athlete's own 45-second reference — their best sustained 45 seconds, not a population average. Every session also produces a trend curve over time windows from 3 seconds to 3 minutes.</p>
       </div>
       <div class="card">
         <h3>The morning test</h3>
-        <p>Five minutes lying down, five minutes standing. The app derives heart-rate variability from the R-R intervals and reads the morning against that athlete's own earlier ones. A measurement it is unsure of is filed with no figures at all: a number on screen always ends up being read.</p>
+        <p>Five minutes lying down, five minutes standing. The app derives heart-rate variability from the R-R intervals and compares the morning's figures against that athlete's own earlier ones. A measurement it is unsure of is filed with no figures at all, to avoid comparing data that could be wrong.</p>
       </div>
     </div>
 
@@ -270,15 +270,15 @@
   <div class="shell">
     <p class="eyebrow">Coach side</p>
     <h2>The whole team from a browser</h2>
-    <p>The coach works from a web page. Nothing to install, and no sensor needed on the coach's side. An athlete joins a team with an invitation the coach hands them; their sessions then arrive on the dashboard on their own.</p>
+    <p>The coach works from a web page. Nothing to install, and no sensor needed on the coach's side. An athlete joins a team through an invitation the coach hands them by link or QR code; their sessions then arrive on the dashboard on their own.</p>
 
     <ul class="pairs">
-      <li><strong>Each athlete's calendar</strong><span>Sessions day by day, the time spent in the cardiac and mechanical zones, the morning tests set among them. The calendar exports as CSV.</span></li>
-      <li><strong>The session in detail</strong><span>The split into zones, the heart-rate curve at one point per second, the peak curve against the athlete's records.</span></li>
+      <li><strong>Each athlete's calendar</strong><span>Sessions day by day in the calendar, the time spent in the cardiac and mechanical zones, the HRV tests. The calendar can be exported as CSV for custom data analysis.</span></li>
+      <li><strong>The session in detail</strong><span>The split into zones, the heart-rate curve at one point per second, the acceleration curve by time window against the athlete's records.</span></li>
       <li><strong>The athlete's two ratings</strong><span>Perceived exertion, 1 to 10, and how they felt, from awful to excellent. A 7 out of 10 does not read the same after an &ldquo;excellent&rdquo; as after an &ldquo;awful&rdquo;.</span></li>
-      <li><strong>The wellness questionnaire</strong><span>Fatigue, sleep, soreness, stress, mood. The coach sees the total score only: an athlete whose &ldquo;stress 2/5&rdquo; is read by their coach stops answering honestly.</span></li>
-      <li><strong>Invitations</strong><span>An invitation is worth one seat, serves once and expires after seven days. The athlete scans it, and the seat is taken.</span></li>
-      <li><strong>Several teams, several coaches</strong><span>An athlete can belong to several teams, and a team can have several coaches. Sessions are stored once, not copied per team.</span></li>
+      <li><strong>The morning wellness questionnaire</strong><span>Fatigue, sleep, soreness, stress, mood. The coach sees the total score only.</span></li>
+      <li><strong>Invitations</strong><span>An invitation by link or QR code serves only once and expires after seven days. The athlete scans it, and joins the team.</span></li>
+      <li><strong>Several teams, several coaches</strong><span>An athlete can belong to several teams, and a team can have several coaches. Sessions are stored once and shared according to the rules set by the head coach (owner).</span></li>
     </ul>
   </div>
 </section>
@@ -286,8 +286,8 @@
 <section id="subscription">
   <div class="shell">
     <p class="eyebrow">The subscription</p>
-    <h2>The athlete's app is free. The dashboard is not.</h2>
-    <p>The athlete bought the sensor. Their app stays free and whole. What is paid for is the coach's dashboard, by subscription and <strong>per team</strong>, monthly or yearly.</p>
+    <h2>The athlete's app is free. The coach dashboard requires a subscription.</h2>
+    <p>The athlete bought the sensor, and gets the app free and whole. What is paid for is the coach's dashboard, by subscription and <strong>per team</strong>, monthly or yearly.</p>
 
     <div class="offer">
       <h3>What the subscription includes</h3>
@@ -296,7 +296,7 @@
         <li>Invitations, seats, and the user guide to share with the athletes.</li>
         <li>Questions by email, answered by the person who writes the app.</li>
       </ul>
-      <p class="price"><strong>The price is not set yet.</strong> An email is enough to talk it through, and to hear first on the day it is set.</p>
+      <p class="price"><strong>The price is not set yet.</strong> An email is enough to talk it through, and to be told when the price is set.</p>
       <a class="btn btn-solid" href="mailto:contact@moveload.app?subject=MoveLoad%20dashboard%20subscription">Write to contact@moveload.app</a>
     </div>
 
@@ -309,19 +309,19 @@
 <section class="kit">
   <div class="shell">
     <p class="eyebrow">What you need</p>
-    <h2>A sensor, a strap, an iPhone</h2>
+    <h2>A MoveLoad sensor, an iPhone</h2>
 
     <div class="layout">
       <div>
         <ul class="specs">
-          <li><strong>A Movesense Flash sensor</strong><span>Worn on the chest on a chest strap. It records the session on its own, with no phone on board. It costs &euro;550 including VAT.</span></li>
+          <li><strong>A Movesense Flash sensor with MoveLoad Auto firmware 1.40.0 or later</strong><span>Worn on a chest strap like an ordinary heart-rate monitor. It records the session on its own, with no phone on board. It costs &euro;550 including VAT.</span></li>
           <li><strong>An iPhone on iOS 17.6 or later</strong><span>The athlete fetches the session afterwards, over Bluetooth. The app works offline. It has been on the App Store since 13 November 2026, in French and English.</span></li>
-          <li><strong>Without a sensor it still works</strong><span>The app loads example sessions, run through its real analysis chain. A coach sees what it does before anyone buys a sensor.</span></li>
+          <li><strong>Without a sensor it still works</strong><span>The app loads example sessions, run through its real analysis chain, to show how the data looks.</span></li>
         </ul>
 
         <div class="vendor">
           <img src="marque/movesense-logomark-blanc.png" alt="Movesense" width="244" height="155">
-          <p>Movesense is a Finnish wearable sensor platform. MoveLoad runs its own firmware on it and reads raw acceleration. Almost no heart-rate strap allows that.</p>
+          <p>Movesense is a Finnish open-source wearable sensor platform. MoveLoad runs its own firmware on it and reads raw acceleration. Almost no heart-rate strap allows that, and MoveLoad's own algorithm is the fruit of several years of research and development. Movesense Ltd is a privately held Finnish company.</p>
         </div>
       </div>
 
@@ -340,7 +340,7 @@
     <p class="eyebrow">What MoveLoad does not do</p>
     <h2>No trackers, no advertising, no analytics</h2>
     <p>The app works offline. The account exists for one thing: sharing sessions with a coach. It can be deleted from within the app.</p>
-    <p>What leaves the phone is deliberately small. The raw samples stay on the device: a two-hour session holds about 400,000 of them, and none are uploaded. The coach receives the session's figures — duration, zone times, the peak curve, a heart-rate curve at one point per second, and a nine-second extract of the best effort.</p>
+    <p>What leaves the phone is deliberately small. The raw samples stay on the device: a two-hour session holds about 400,000 of them, and none are uploaded. The coach receives the session's figures — duration, zone times, the acceleration curve over time, a heart-rate curve at one point per second, and a nine-second extract of the best effort.</p>
     <p>The database is hosted in Paris, in the europe-west9 region. The data stays in the European Union.</p>
     <p>What is measured, who sees it and how to erase it is set out in full in <a href="privacy.en.html">the privacy policy</a>.</p>
   </div>
