@@ -109,6 +109,25 @@
   .hero .lead { font-size: 1.2rem; color: var(--night-muted); max-width: 36rem; margin: 1.1rem 0 0; }
   .hero .lead strong { color: var(--night-ink); font-weight: 600; }
 
+  .hero-text { display: grid; gap: 2.5rem; align-content: start; }
+  /* Le téléphone passe à côté du titre dès qu'il y a la place pour les deux,
+     et repasse dessous en deçà de cette largeur : une colonne de 17rem prise
+     au texte laisserait le titre en escalier. */
+  @media (min-width: 58rem) {
+    .hero .shell { grid-template-columns: minmax(0, 1fr) auto; column-gap: 3rem; align-items: center; }
+  }
+
+  /* Le cadre du téléphone : un bord sombre, rien de plus. Une maquette plus
+     dessinée ferait concurrence à ce qui est à l'intérieur. */
+  .phone { margin: 0; justify-self: center; width: min(17rem, 68vw); }
+  .phone .screen {
+    border-radius: 2.2rem; padding: .5rem; background: #05070A;
+    border: 1px solid rgba(242,246,244,.16);
+    box-shadow: 0 1.5rem 3rem rgba(0,0,0,.45);
+  }
+  .phone video { display: block; width: 100%; height: auto; border-radius: 1.8rem; }
+  .phone figcaption { color: var(--night-muted); font-size: .85rem; text-align: center; margin-top: .9rem; }
+
   .actions { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: center; }
   .btn {
     display: inline-block; text-decoration: none; font-weight: 600; font-size: 1rem;
@@ -147,6 +166,24 @@
 
   .callout { background: var(--accent-soft); border-radius: 12px; padding: 1rem 1.2rem; margin: 1.6rem 0 0; max-width: 40rem; }
   .callout p { margin: 0; }
+
+  /* ---------- Captures du tableau de bord ---------- */
+
+  .shot { margin: 2.2rem 0 0; }
+  .shot img {
+    display: block; width: 100%; height: auto;
+    border-radius: 12px; border: 1px solid var(--border);
+    box-shadow: var(--shadow); background: var(--surface);
+  }
+  .shot figcaption { color: var(--ink-muted); font-size: .9rem; margin-top: .75rem; max-width: 40rem; }
+  /* Sur un écran étroit, une capture de 1 180 px ramenée à 335 ne se lit plus :
+     c'est une tache de couleur. Elle garde donc une largeur lisible et se fait
+     défiler du doigt, la légende restant en place pendant qu'on la parcourt. */
+  @media (max-width: 46rem) {
+    .shot { overflow-x: auto; }
+    .shot img { width: 44rem; max-width: none; }
+    .shot figcaption { position: sticky; left: 0; width: calc(100vw - 2.5rem); }
+  }
 
   /* ---------- L'abonnement ---------- */
 
@@ -226,15 +263,27 @@
 
 <div class="hero">
   <div class="shell">
-    <div>
-      <h1>Training load in canoe slalom, finally measured</h1>
-      <p class="lead">MoveLoad measures what a canoe or kayak session actually cost, from a Movesense sensor worn on the chest strap. It reports <strong>two loads instead of one</strong>: the cardiac load, in zones I1, I2, I3, and a mechanical load determined from the trunk's acceleration. The sensor records the session on its own. The athlete collects it on an iPhone. <strong>The coach can follow their whole team</strong> from a web page.</p>
+    <div class="hero-text">
+      <div>
+        <h1>Training load in canoe slalom, finally measured</h1>
+        <p class="lead">MoveLoad measures what a canoe or kayak session actually cost, from a Movesense sensor worn on the chest strap. It reports <strong>two loads instead of one</strong>: the cardiac load, in zones I1, I2, I3, and a mechanical load determined from the trunk's acceleration. The sensor records the session on its own. The athlete collects it on an iPhone. <strong>The coach can follow their whole team</strong> from a web page.</p>
+      </div>
+      <div class="actions">
+        <a class="btn btn-primary" href="#subscription">Subscribe my team</a>
+        <a class="btn btn-ghost" href="https://apps.apple.com/app/id6801843194">The athlete app, free</a>
+      </div>
+      <p class="utility">Coach already signed up: <a href="coach/">open the dashboard</a>.</p>
     </div>
-    <div class="actions">
-      <a class="btn btn-primary" href="#subscription">Subscribe my team</a>
-      <a class="btn btn-ghost" href="https://apps.apple.com/app/id6801843194">The athlete app, free</a>
-    </div>
-    <p class="utility">Coach already signed up: <a href="coach/">open the dashboard</a>.</p>
+
+    <figure class="phone">
+      <div class="screen">
+        <video src="media/app-tour.mp4" poster="media/app-tour.jpg"
+               width="440" height="906"
+               autoplay muted loop playsinline preload="metadata"
+               aria-label="A tour of the MoveLoad app on iPhone: the session list, the cardiac and mechanical loads, the time above the reference, the acceleration curve and the heart-rate curve."></video>
+      </div>
+      <figcaption>The athlete's app, on iPhone.</figcaption>
+    </figure>
   </div>
 </div>
 
@@ -272,6 +321,12 @@
     <h2>The whole team from a browser</h2>
     <p>The coach works from a web page. Nothing to install, and no sensor needed on the coach's side. An athlete joins a team through an invitation the coach hands them by link or QR code; their sessions then arrive on the dashboard on their own.</p>
 
+    <figure class="shot">
+      <img src="media/coach-equipe-en.jpg" width="1800" height="1617" loading="lazy" decoding="async"
+           alt="The dashboard overview: one card per athlete, with their last session, their two loads and their recent test mornings.">
+      <figcaption>The overview: one card per athlete. <strong>The athletes, sessions and figures in these three screenshots are invented</strong> — no real data was used to produce them.</figcaption>
+    </figure>
+
     <ul class="pairs">
       <li><strong>Each athlete's calendar</strong><span>Sessions day by day in the calendar, the time spent in the cardiac and mechanical zones, the HRV tests. The calendar can be exported as CSV for custom data analysis.</span></li>
       <li><strong>The session in detail</strong><span>The split into zones, the heart-rate curve at one point per second, the acceleration curve by time window against the athlete's records.</span></li>
@@ -280,6 +335,24 @@
       <li><strong>Invitations</strong><span>An invitation by link or QR code serves only once and expires after seven days. The athlete scans it, and joins the team.</span></li>
       <li><strong>Several teams, several coaches</strong><span>An athlete can belong to several teams, and a team can have several coaches. Sessions are stored once and shared according to the rules set by the head coach (owner).</span></li>
     </ul>
+
+    <figure class="shot">
+      <img src="media/coach-seance-en.jpg" width="1800" height="1129" loading="lazy" decoding="async"
+           alt="One session opened in detail: the time split across cardiac and mechanical zones, then the session's heart-rate curve.">
+      <figcaption>One session in detail, and its heart-rate curve at one point per second.</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <img src="media/coach-hrv-en.jpg" width="1800" height="750" loading="lazy" decoding="async"
+           alt="The HRV tracking grid: one row per athlete, one column per morning over a fortnight, each square coloured by what the test found.">
+      <figcaption>The squad's HRV tracking: a fortnight at a single glance. A red square means a fatigue pattern fired that morning.</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <img src="media/coach-hrv-detail-en.jpg" width="1800" height="1720" loading="lazy" decoding="async"
+           alt="The analysis of one morning test: the pattern that fired and what to do about it, the five rules with the test's own values inside them, the radar of deltas, and the beat-to-beat curve lying then standing.">
+      <figcaption>And that morning opened: the pattern named, the five rules with the test's own values inside them, what to do about it, and the beat-to-beat curve — lying, then standing.</figcaption>
+    </figure>
   </div>
 </section>
 
@@ -377,6 +450,18 @@
     <div class="legal">© 2026 Benoît Peschier · MoveLoad — training load tracking for canoe and kayak.<br>Movesense is a registered trademark of Movesense Ltd, a privately held Finnish company. MoveLoad is not a medical device and makes no diagnosis.</div>
   </div>
 </footer>
+
+<script>
+  // « Réduire les animations » doit être respecté : la boucle s'arrête alors
+  // et la vidéo attend qu'on la lance. L'attribut autoplay ne se retire pas en
+  // CSS, d'où ces quelques lignes.
+  (function () {
+    if (!window.matchMedia || !matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    Array.prototype.forEach.call(document.querySelectorAll("video[autoplay]"), function (v) {
+      v.autoplay = false; v.loop = false; v.controls = true; v.pause();
+    });
+  })();
+</script>
 
 <script>
   // Les invitations créées avant le 2026-12-16 pointent sur la racine, qui
