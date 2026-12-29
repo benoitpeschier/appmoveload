@@ -1029,6 +1029,7 @@
     "Comparaison en pourcentage du meilleur de la catégorie, échelle 50 à 100%": "Comparison as a percentage of the best in the category, scale 50 to 100%",
     "Connecté en direct": "Connected live",
     "Connexion…": "Connecting…",
+    "Démonstration — athlètes et séances fictifs": "Demonstration — fictional athletes and sessions",
     "La base de données ne répond pas, alors que la connexion au compte a réussi : un bloqueur de contenu, un VPN ou un réseau d'entreprise bloque sans doute l'accès aux données. Essayez un autre réseau, ou une fenêtre privée sans extension.": "The database is not answering, although signing in worked: a content blocker, a VPN or a corporate network is most likely blocking access to the data. Try another network, or a private window with no extensions.",
     "Courbe d'accélération de la dernière séance comparée au record personnel, sur les six fenêtres de temps": "Acceleration curve of the last session against the personal record, over the six time windows",
     "Courbe — dernière séance vs record": "Curve — last session vs record",
@@ -1373,6 +1374,15 @@
   const joinRequest = pageParams.get("join") && pageParams.get("invite")
     ? { teamId: pageParams.get("join"), inviteId: pageParams.get("invite") }
     : null;
+
+  /// Mode démonstration : des athlètes inventés, aucun Firestore, aucun compte.
+  ///
+  /// Sert aux captures d'écran du site, qui ne peuvent pas montrer de vrais
+  /// athlètes. Le garde-fou est le nom d'hôte, exactement comme pour
+  /// `?emulator` : la page publiée ne peut pas y entrer, et `demo.js` n'y est
+  /// même jamais téléchargé.
+  const DEMO = ["localhost", "127.0.0.1"].includes(location.hostname)
+    && pageParams.has("demo");
 
   translateStaticShell();
   let firestore = null;
@@ -2894,6 +2904,70 @@
     });
   }
 
+  /// Remplit la page avec le roster inventé de `demo.js`.
+  ///
+  /// Le chemin est celui des vraies données : les séances sont versées telles
+  /// quelles, `deriveAthlete` recalcule records, contextes et règles de charge,
+  /// et `onDataChanged` redessine. Rien n'est mis en scène — seule la source
+  /// des nombres change, et c'est ce qui fait qu'une capture d'écran prise ici
+  /// montre bien ce que le tableau de bord sait faire.
+  ///
+  /// `demo.js` n'est chargé qu'ici, par un import dynamique : la page publiée
+  /// ne le télécharge jamais.
+  async function startDemo() {
+    const { demoAthletes, demoTeamName } = await import("./demo.js");
+    const roster = demoAthletes(LOCALE);
+    roster.forEach(d => {
+      const a = ensureAthlete(d.id);
+      Object.assign(a, d);
+      deriveAthlete(a);
+    });
+    showTeamName(demoTeamName(LOCALE));
+    onDataChanged();
+    setStatus(t("Démonstration — athlètes et séances fictifs"));
+
+    // `?demo=<vue>` ouvre directement un onglet ou une séance. C'est ce qui
+    // rend les captures du site reproductibles : une commande, une image,
+    // sans clic à refaire de mémoire six mois plus tard.
+    const view = pageParams.get("demo");
+    if (view === "hrv") activateTab("hrv");
+    else if (view === "hrv-detail") openDemoHrvDetail();
+    else if (view === "calendrier") activateTab("calendar");
+    // `showDetail` plutôt que `renderDetail` : il amène aussi la fiche en haut
+    // de l'écran, ce qui est ce qu'on veut aussi bien pour une capture que
+    // pour quelqu'un qui ouvre la démonstration.
+    else if (view === "seance") showDetail(roster[0].id, null);
+  }
+
+  /// Ouvre le matin qui a quelque chose à dire : le plus récent, dans toute
+  /// l'équipe, sur lequel la cascade a trouvé un motif.
+  ///
+  /// **Cherché plutôt que codé en dur.** Un nom et une date écrits ici
+  /// tiendraient jusqu'au jour où le générateur ou les cinq règles bougent, et
+  /// la capture du site montrerait alors un matin sans rien à lire sans que
+  /// rien ne le signale. En interrogeant `hrvVerdictAt` — celui-là même que la
+  /// grille emploie — la capture suit ce que le tableau de bord trouve.
+  function openDemoHrvDetail() {
+    let best = null;
+    athletes.forEach(a => {
+      (a.hrv || []).forEach((test, i) => {
+        const verdict = hrvVerdictAt(a, i);
+        if (verdict && verdict.pattern && (!best || test.date > best.date)) {
+          best = { athlete: a.id, test: test.id, date: test.date };
+        }
+      });
+    });
+    if (best) openHrvOn([[best.athlete, best.test]]);
+    else activateTab("hrv");
+
+    // Et le tiroir des cinq règles ouvert. Replié, la colonne du milieu ne
+    // porte que le motif déclenché et reste presque vide à côté des deux
+    // autres ; ouvert, elle montre ce qui fait l'intérêt de l'écran — chaque
+    // règle avec la valeur du matin posée dedans, et celle qui a mordu.
+    const rules = document.querySelector("#hrvGrid .hrv-rules");
+    if (rules) rules.closest("details").open = true;
+  }
+
   // --- Coach account -------------------------------------------------------
   // The webapp has always signed in anonymously, which works because the rules
   // only ask for *someone* to be signed in and no path contains a uid. A named
@@ -3119,7 +3193,14 @@
   setStatus(t("Connexion…"));
 
   let started = false;
-  onAuthStateChanged(auth, async user => {
+  // En démonstration les données viennent d'un fichier local : la page ne
+  // s'adresse jamais à Firebase, donc ni compte, ni règles, ni réseau.
+  //
+  // Après la fin du corps du module, et non pendant : un `await` ici le
+  // suspendrait, et tout ce qui est déclaré plus bas — `MONTH_NAMES` le
+  // premier — serait encore dans sa zone morte quand le rendu l'appelle.
+  if (DEMO) queueMicrotask(startDemo);
+  else onAuthStateChanged(auth, async user => {
     signedInUser = user;
     renderAccountButton(user);
     // Opened once: the listeners are keyed by team, not by identity, so a
