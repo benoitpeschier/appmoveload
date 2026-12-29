@@ -1126,6 +1126,7 @@
     "Clique une barre pour ouvrir ce matin dans l'onglet Suivi HRV, avec les graphiques, les cinq règles et toutes les mesures.": "Click a bar to open that morning in the HRV tracking tab, with the charts, the five rules and every measure.",
     "score Wellness": "Wellness score",
     "pas de test depuis": "no test for",
+    "j": "d",
     "Bilan": "Summary",
     "Motifs": "Patterns",
     "Radar": "Radar",
@@ -3313,7 +3314,7 @@
             </div>
             <p class="hrv-strip-foot">${a.hrvToday && a.hrvToday.wellness != null && fresh
               ? t("score Wellness") + " " + a.hrvToday.wellness + " %"
-              : t("pas de test depuis") + " " + sinceLast + " j"}</p>
+              : t("pas de test depuis") + " " + sinceLast + " " + t("j")}</p>
           </div>`;
         })()}
         <div class="card-foot">
